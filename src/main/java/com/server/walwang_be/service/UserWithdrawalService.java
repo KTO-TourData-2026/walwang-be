@@ -121,6 +121,8 @@ public class UserWithdrawalService {
 
         // 토큰은 롤백되지 않으므로 커밋이 확정된 뒤에 정리한다.
         afterCommit(() -> {
+            // 맨 먼저 건다. 해지처럼 Access Token 을 넘겨받지 못한 경우에도 남은 토큰이 바로 막힌다.
+            tokenBlacklistRepository.markUserWithdrawn(userId, jwtProvider.accessTokenValidity());
             refreshTokenRepository.deleteAllByUserId(userId);
             if (accessToken != null) {
                 tokenBlacklistRepository.blacklist(accessToken, jwtProvider.getExpiresAt(accessToken));

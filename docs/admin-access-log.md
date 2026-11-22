@@ -742,10 +742,10 @@ docker rm -f walwang-accesslog-verify
 ## 알려진 한계
 
 - **Supabase 대시보드 경로는 여전히 기록되지 않는다.** 운영 규칙 1·2번과 Supabase 로그 아카이브로 보완한다.
-- **해지된 회원의 액세스 토큰은 만료될 때까지 살아 있다.** 관리자에게는 그 회원의 토큰이 없어
-  블랙리스트에 넣을 수 없다(자진 탈퇴는 본인이 쓰던 토큰을 넣는다). Refresh Token 은 지워지므로 갱신은 막히고,
-  `users` 행이 없어 대부분의 API 는 실패하지만 **설계된 차단이 아니다.**
-  `JwtProperties.accessTokenValidity`만큼의 창이 남는다. 없애려면 사용자 단위 토큰 무효화(발급 시각 기준 차단)가 필요하다.
+- ~~해지된 회원의 액세스 토큰은 만료될 때까지 살아 있다.~~ **해결 (KAN-38).** 탈퇴·해지가 커밋되면
+  `withdrawn_user:{userId}` 를 Access Token 수명만큼 Redis 에 걸고(`TokenBlacklistRepository.markUserWithdrawn`),
+  `JwtAuthenticationFilter` 가 이 표시가 있는 회원의 토큰을 받지 않는다. 관리자가 그 회원의 토큰을 몰라도 막힌다.
+  남는 틈: 커밋과 표시 사이의 아주 짧은 순간, 그리고 Redis 쓰기가 실패한 경우(그때는 예전처럼 만료까지 남는다).
 - **리뷰 삭제 확정(`DELETED`)은 여전히 대시보드 SQL이다**(`docs/admin-runbook.md`).
   임시조치(블라인드)와 해제는 관리자 페이지로 옮겼다.
 - **임시조치 30일 만료는 알림까지만이다.** 상태는 사람이 바꾼다(11번).

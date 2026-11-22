@@ -50,6 +50,11 @@ public class JwtProvider {
         return UUID.fromString(parseClaims(token).getSubject());
     }
 
+    /** 탈퇴 회원 표시(TokenBlacklistRepository.markUserWithdrawn)의 TTL 로 쓴다. */
+    public Duration accessTokenValidity() {
+        return accessTokenValidity;
+    }
+
     /** 블랙리스트 TTL 계산용. */
     public Instant getExpiresAt(String token) {
         return parseClaims(token).getExpiration().toInstant();

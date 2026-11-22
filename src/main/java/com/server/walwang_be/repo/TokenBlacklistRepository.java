@@ -10,6 +10,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.UUID;
 
 /**
  * 로그아웃된 Access Token 블랙리스트.
@@ -23,6 +24,7 @@ import java.util.HexFormat;
 public class TokenBlacklistRepository {
 
     private static final String KEY_PREFIX = "blacklist:";
+    private static final String WITHDRAWN_USER_PREFIX = "withdrawn_user:";
 
     private final StringRedisTemplate redisTemplate;
 
@@ -36,6 +38,23 @@ public class TokenBlacklistRepository {
 
     public boolean isBlacklisted(String accessToken) {
         return Boolean.TRUE.equals(redisTemplate.hasKey(key(accessToken)));
+    }
+
+    /**
+     * 탈퇴·해지된 회원 표시. 이 회원의 Access Token 은 만료 전이라도 받지 않는다.
+     *
+     * 토큰 하나하나가 아니라 회원 단위로 거는 이유: 관리자 해지는 그 회원의 토큰을 들고 있지 않고,
+     * 회원이 여러 기기에 토큰을 갖고 있을 수도 있다. TTL 은 Access Token 수명이면 충분하다 —
+     * 그 뒤에는 남아 있던 토큰이 모두 만료됐다.
+     *
+     * 처리방침의 "탈퇴·해지 시점부터 최대 1시간"이 이 TTL 과 Access Token 수명에 기대고 있다.
+     */
+    public void markUserWithdrawn(UUID userId, Duration accessTokenValidity) {
+        redisTemplate.opsForValue().set(WITHDRAWN_USER_PREFIX + userId, "1", accessTokenValidity);
+    }
+
+    public boolean isUserWithdrawn(UUID userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(WITHDRAWN_USER_PREFIX + userId));
     }
 
     private String key(String accessToken) {

@@ -108,6 +108,11 @@ public class User {
         return password != null;
     }
 
+    /** 가입 방식. 비밀번호가 있으면 이메일 회원이다 — 카카오 전용 회원은 비밀번호 없이 만들어진다. */
+    public LoginType loginType() {
+        return hasPassword() ? LoginType.EMAIL : LoginType.KAKAO;
+    }
+
     public void changeProfileVisibility(ProfileVisibility profileVisibility) {
         this.profileVisibility = profileVisibility;
     }

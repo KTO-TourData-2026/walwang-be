@@ -2,7 +2,9 @@ package com.server.walwang_be.controller;
 
 import com.server.walwang_be.client.EmailSender;
 import com.server.walwang_be.client.ReceiptOcrClient;
+import com.server.walwang_be.service.EmailSignupPolicy;
 import com.server.walwang_be.service.EmailVerificationService;
+import com.server.walwang_be.service.UserService;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -62,6 +64,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(EmailVerificationService.TooManyRequestsException.class)
     public ResponseEntity<Map<String, String>> handleTooManyRequests(EmailVerificationService.TooManyRequestsException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 로그인 실패 한도 초과 → 429. */
+    @ExceptionHandler(UserService.TooManyLoginAttemptsException.class)
+    public ResponseEntity<Map<String, String>> handleTooManyLoginAttempts(UserService.TooManyLoginAttemptsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 이메일 신규 가입 종료(2026-12-22~) → 410. 다시 시도해도 소용없다는 뜻이라 4xx 중에서도 410이다. */
+    @ExceptionHandler(EmailSignupPolicy.SignupClosedException.class)
+    public ResponseEntity<Map<String, String>> handleSignupClosed(EmailSignupPolicy.SignupClosedException e) {
+        return ResponseEntity.status(HttpStatus.GONE)
                 .body(Map.of("message", e.getMessage()));
     }
 

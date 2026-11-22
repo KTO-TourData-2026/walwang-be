@@ -69,6 +69,7 @@ public class UserController {
     /**
      * 가입 인증 코드 발송.
      * 가입됐거나 차단된 주소면 409(한 문장으로 답한다), 한도 초과면 429, 발송 실패면 503.
+     * 2026-12-22부터는 410(이메일 가입 종료).
      */
     @PostMapping("/email-verification/send")
     public ResponseEntity<Void> sendVerificationCode(
@@ -86,17 +87,22 @@ public class UserController {
                 emailVerificationService.confirm(request.email(), request.code())));
     }
 
-    /** 인증 토큰이 없거나 이 주소의 것이 아니면 403. */
+    /** 인증 토큰이 없거나 이 주소의 것이 아니면 403. 2026-12-22부터는 410(이메일 가입 종료). */
     @PostMapping("/signUp")
     public ResponseEntity<Void> signUp(@Valid @RequestBody SignUpRequest request) {
         userService.signUp(request);
         return ResponseEntity.ok().build();
     }
 
-    /** 성공 시 200 + Authorization 헤더(access) + 본문 {refreshToken}. */
+    /**
+     * 성공 시 200 + Authorization 헤더(access) + 본문 {refreshToken}.
+     * 이메일·비밀번호가 틀리면 401, 실패가 쌓여 잠기면 429(이메일 10회·IP 50회 / 15분).
+     */
     @PostMapping("/login")
-    public ResponseEntity<RefreshTokenResponse> login(@Valid @RequestBody LoginRequest request) {
-        return toTokenResponse(userService.login(request));
+    public ResponseEntity<RefreshTokenResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
+        return toTokenResponse(userService.login(request, clientIpResolver.resolve(httpRequest)));
     }
 
     /** 만료된 access로도 호출할 수 있어야 하므로 인증을 걸지 않는다. */
@@ -113,11 +119,13 @@ public class UserController {
                 : ResponseEntity.ok().build();
     }
 
+    /** 본문의 refresh 가 내 것이 아니면 지우지 않는다. 응답은 언제나 200. */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
+            @AuthenticationPrincipal UUID userId,
             @Parameter(hidden = true) @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
             @Valid @RequestBody TokenRequest request) {
-        userService.logout(BearerTokenResolver.resolve(authorization), request.refreshToken());
+        userService.logout(userId, BearerTokenResolver.resolve(authorization), request.refreshToken());
         return ResponseEntity.ok().build();
     }
 
@@ -126,7 +134,8 @@ public class UserController {
      * 미인증이면 여기까지 오지 않고 JwtAuthenticationEntryPoint가 401을 낸다.
      *
      * 응답으로 항상 새 토큰 쌍을 준다 — 비밀번호를 바꾸면 기존 토큰이 모두 폐기되므로
-     * 앱은 응답의 토큰으로 갈아끼우기만 하면 된다.
+     * 앱은 응답의 토큰으로 갈아끼우기만 하면 된다. 본문에 쓰던 refreshToken 을 함께 보내면 그것을 폐기한다.
+     * 카카오 전용 회원이 비밀번호를 바꾸려 하면 400.
      */
     @PatchMapping("/me")
     public ResponseEntity<RefreshTokenResponse> updateMe(

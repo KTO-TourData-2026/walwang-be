@@ -37,5 +37,10 @@ jwt:
   # RSA 키는 저장소에 없으므로 각자 생성해야 한다. README 참고.
   private-key: classpath:keys/private_key.pem
   public-key: classpath:keys/public_key.pem
-  access-token-validity: 3600        # 초 · 1시간
+  access-token-validity: 1800        # 초 · 30분
   refresh-token-validity: 1209600    # 초 · 14일
+
+signup:
+  # 이 시각부터 이메일 신규 가입이 막힌다(410, KAN-36). 비워 두면 2026-12-22T00:00:00+09:00.
+  # 개발 서버에서 410을 미리 보려면 지난 시각을 넣는다. 운영에서 시행일보다 늦추지 말 것.
+  email-closes-at: ${EMAIL_SIGNUP_CLOSES_AT:}
