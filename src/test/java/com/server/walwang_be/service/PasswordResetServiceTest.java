@@ -126,6 +126,20 @@ class PasswordResetServiceTest {
         verify(resetRepository).clearCooldown(HASH);
     }
 
+    @Test
+    void 메일_대기열이_가득_차도_조용히_버리지_않고_코드와_쿨다운을_거둔다() {
+        service = new PasswordResetService(signupPolicy, userRepository, emailHasher, resetRepository, emailSender,
+                task -> { throw new java.util.concurrent.RejectedExecutionException("full"); },
+                passwordEncoder, refreshTokenRepository, loginAttemptRepository);
+        given(userRepository.findAllByEmailIgnoreCase(EMAIL)).willReturn(List.of(user(EMAIL, "hash")));
+
+        service.sendCode(EMAIL, IP);   // 응답은 똑같이 정상 종료
+
+        verify(resetRepository).deleteCode(HASH);
+        verify(resetRepository).clearCooldown(HASH);
+        verifyNoInteractions(emailSender);
+    }
+
     // ── 코드 확인 ──────────────────────────────────────
 
     @Test

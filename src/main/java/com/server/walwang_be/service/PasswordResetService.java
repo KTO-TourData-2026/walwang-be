@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 비밀번호 재설정 (KAN-37). 이메일 회원(2026-12-21까지 가입)만 대상이다.
@@ -111,16 +112,25 @@ public class PasswordResetService {
         String code = EmailVerificationService.newCode();
         resetRepository.saveCode(emailHash, code);
         String to = target.get().getEmail();
-        mailExecutor.execute(() -> {
-            try {
-                emailSender.sendPasswordResetCode(to, code);
-            } catch (RuntimeException e) {
-                // 코드와 쿨다운을 거둬 바로 다시 요청할 수 있게 한다. 주소·코드는 남기지 않는다.
-                resetRepository.deleteCode(emailHash);
-                resetRepository.clearCooldown(emailHash);
-                log.warn("비밀번호 재설정 메일 발송 실패 cause={}", e.getClass().getSimpleName());
-            }
-        });
+        try {
+            mailExecutor.execute(() -> {
+                try {
+                    emailSender.sendPasswordResetCode(to, code);
+                } catch (RuntimeException e) {
+                    withdrawCode(emailHash, "비밀번호 재설정 메일 발송 실패 cause=" + e.getClass().getSimpleName());
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // 메일 대기열이 가득 찼다. 응답은 똑같이 200 이다 — 여기서 다르게 답하면 가입 여부가 드러난다.
+            withdrawCode(emailHash, "비밀번호 재설정 메일 대기열이 가득 차 발송하지 못했습니다");
+        }
+    }
+
+    /** 보내지 못한 코드와 쿨다운을 거둬 바로 다시 요청할 수 있게 한다. 주소·코드는 로그에 남기지 않는다. */
+    private void withdrawCode(String emailHash, String reason) {
+        resetRepository.deleteCode(emailHash);
+        resetRepository.clearCooldown(emailHash);
+        log.warn(reason);
     }
 
     /**
