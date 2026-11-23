@@ -27,6 +27,7 @@ import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.CourseService;
 import com.server.walwang_be.service.EmailVerificationService;
 import com.server.walwang_be.service.KakaoAuthService;
+import com.server.walwang_be.service.KakaoLinkService;
 import com.server.walwang_be.service.PassportService;
 import com.server.walwang_be.service.PasswordResetService;
 import com.server.walwang_be.service.StoreService;
@@ -56,6 +57,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -74,6 +76,7 @@ public class UserController {
     private final CourseService courseService;
     private final KakaoAuthService kakaoAuthService;
     private final PasswordResetService passwordResetService;
+    private final KakaoLinkService kakaoLinkService;
 
     /**
      * 가입 인증 코드 발송.
@@ -142,6 +145,44 @@ public class UserController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.AUTHORIZATION, BearerTokenResolver.PREFIX + outcome.tokens().accessToken())
                 .body(KakaoLoginResponse.login(outcome.tokens().refreshToken()));
+    }
+
+    /**
+     * 기존 이메일 회원 카카오 연동(KAN-34). 이후 카카오로도 로그인할 수 있다.
+     * 400 카카오 전용 회원 / 401 카카오 토큰 오류 / 409 이미 연동됨·다른 회원에 연결된 카카오 계정
+     * / 503 카카오 장애 / 404 2026-12-22 전
+     */
+    @PostMapping("/me/social/kakao")
+    public ResponseEntity<Void> linkKakao(
+            @AuthenticationPrincipal UUID userId,
+            @Valid @RequestBody KakaoLoginRequest request) {
+        kakaoLinkService.link(userId, request.kakaoAccessToken());
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 카카오 연동 해제(KAN-34, 이메일 회원만). 이메일 로그인은 그대로다. 서버가 카카오 연결 끊기를 부른다.
+     * 연동이 없어도 200. 400 카카오 전용 회원("탈퇴를 이용해 주세요") / 503 카카오 장애
+     */
+    @DeleteMapping("/me/social/kakao")
+    public ResponseEntity<Void> unlinkKakao(@AuthenticationPrincipal UUID userId) {
+        kakaoLinkService.unlink(userId);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 카카오 연결 끊기 웹훅(KAN-35). 카카오 서버가 GET 또는 POST(쿼리·form)로 부른다.
+     * Authorization: KakaoAK {어드민 키} 와 app_id 로 카카오가 보낸 것인지 확인한다(JWT 아님).
+     * 확인되면 처리와 상관없이 바로 200 — 카카오는 3초 안에 200을 받아야 하고, 실패가 쌓이면 웹훅을 끈다.
+     */
+    @RequestMapping(value = "/oauth/kakao/unlink-callback", method = {RequestMethod.GET, RequestMethod.POST})
+    public ResponseEntity<Void> kakaoUnlinkCallback(
+            @Parameter(hidden = true) @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestParam(value = "app_id", required = false) String appId,
+            @RequestParam(value = "user_id", required = false) String kakaoUserId,
+            @RequestParam(value = "referrer_type", required = false) String referrerType) {
+        boolean accepted = kakaoLinkService.acceptUnlinkCallback(authorization, appId, kakaoUserId, referrerType);
+        return accepted ? ResponseEntity.ok().build() : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
 
     /**

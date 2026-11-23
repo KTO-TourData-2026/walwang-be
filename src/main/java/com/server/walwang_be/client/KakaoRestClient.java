@@ -3,8 +3,11 @@ package com.server.walwang_be.client;
 import com.server.walwang_be.config.KakaoProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -28,9 +31,11 @@ public class KakaoRestClient implements KakaoClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final KakaoProperties properties;
 
     public KakaoRestClient(KakaoProperties properties, ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+        this.properties = properties;
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) properties.timeoutOrDefault().toMillis());
@@ -67,6 +72,33 @@ public class KakaoRestClient implements KakaoClient {
                 email.isBlank() ? null : email,
                 account.path("is_email_valid").asBoolean(false),
                 account.path("is_email_verified").asBoolean(false));
+    }
+
+    @Override
+    public void unlink(long kakaoUserId) {
+        if (!properties.adminConfigured()) {
+            log.error("kakao.admin-key 가 설정되지 않아 카카오 연결 끊기를 부를 수 없습니다.");
+            throw new UnavailableException(UNAVAILABLE);
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("target_id_type", "user_id");
+        form.add("target_id", String.valueOf(kakaoUserId));
+        try {
+            restClient.post()
+                    .uri("/v1/user/unlink")
+                    // 어드민 키는 어떤 경로로도 로그에 남기지 않는다.
+                    .header(HttpHeaders.AUTHORIZATION, "KakaoAK " + properties.adminKey())
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException e) {
+            log.info("카카오 연결 끊기 거절 status={}", e.getStatusCode().value());
+            throw new AlreadyUnlinkedException("이미 연결이 끊긴 카카오 계정입니다.");
+        } catch (RestClientException e) {
+            log.warn("카카오 연결 끊기 실패 cause={}", e.getClass().getSimpleName());
+            throw new UnavailableException(UNAVAILABLE, e);
+        }
     }
 
     private JsonNode get(String path, String kakaoAccessToken) {

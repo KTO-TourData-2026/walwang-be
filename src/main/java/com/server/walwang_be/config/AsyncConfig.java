@@ -60,6 +60,23 @@ public class AsyncConfig {
     }
 
     /**
+     * 카카오 연결 끊기 웹훅 처리(KAN-35). 카카오는 3초 안에 200을 받아야 하고, 실패가 쌓이면 웹훅을 끈다.
+     * 그래서 응답을 먼저 돌려주고 탈퇴·연동 삭제는 여기서 한다 — 탈퇴는 사진 파일 삭제까지 있어 오래 걸릴 수 있다.
+     *
+     * 큐가 넘치면 거절한다(기본 AbortPolicy). 받는 쪽이 경고를 남긴다.
+     */
+    @Bean("kakaoExecutor")
+    public Executor kakaoExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("kakao-");
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 임베딩 갱신용.
      *
      * 티맵 풀과 나눈다 — 코스 조회가 구간을 한꺼번에 밀어 넣는 사이에

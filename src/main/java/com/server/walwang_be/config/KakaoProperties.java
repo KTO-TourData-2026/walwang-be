@@ -40,4 +40,9 @@ public record KakaoProperties(
     public boolean configured() {
         return appId != null && !appId.isBlank();
     }
+
+    /** 연결 끊기 호출·웹훅 검증에 필요하다. 없으면 두 기능 모두 동작하지 않는다. */
+    public boolean adminConfigured() {
+        return configured() && adminKey != null && !adminKey.isBlank();
+    }
 }

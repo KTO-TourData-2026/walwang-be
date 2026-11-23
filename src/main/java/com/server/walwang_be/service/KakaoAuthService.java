@@ -119,7 +119,7 @@ public class KakaoAuthService {
      * 카카오 토큰 확인. 우리 앱에서 발급된 토큰인지 먼저 본다 — 다른 앱이 받은 토큰으로 /v2/user/me 를
      * 부르면 그 앱 기준 회원번호가 나와, 엉뚱한 사람으로 로그인될 수 있다.
      */
-    private KakaoClient.KakaoUser verify(String kakaoAccessToken) {
+    KakaoClient.KakaoUser verify(String kakaoAccessToken) {
         if (!kakaoProperties.configured()) {
             log.error("kakao.app-id 가 설정되지 않아 카카오 로그인을 막았습니다.");
             throw new KakaoClient.UnavailableException("카카오 로그인을 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.");

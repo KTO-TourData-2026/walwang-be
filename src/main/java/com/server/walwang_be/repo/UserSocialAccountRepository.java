@@ -11,6 +11,8 @@ public interface UserSocialAccountRepository extends JpaRepository<UserSocialAcc
 
     boolean existsByUser_UserIdAndProvider(UUID userId, SocialProvider provider);
 
+    Optional<UserSocialAccount> findByUser_UserIdAndProvider(UUID userId, SocialProvider provider);
+
     Optional<UserSocialAccount> findByProviderAndProviderUserId(SocialProvider provider, String providerUserId);
 
     boolean existsByProviderAndProviderUserId(SocialProvider provider, String providerUserId);

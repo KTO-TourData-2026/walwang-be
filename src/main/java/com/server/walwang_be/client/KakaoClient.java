@@ -18,6 +18,15 @@ public interface KakaoClient {
     /** GET /v2/user/me — 회원번호와 (동의했다면) 이메일. */
     KakaoUser me(String kakaoAccessToken);
 
+    /**
+     * POST /v1/user/unlink (어드민 키) — 우리 서버가 직접 연결을 끊는다. 사용자 카카오 토큰은 저장하지 않으므로
+     * 어드민 키 + 회원번호(target_id_type=user_id)로 부른다. 이렇게 끊으면 연결 끊기 웹훅은 오지 않는다.
+     *
+     * @throws AlreadyUnlinkedException 카카오 쪽에서 이미 끊긴 회원(4xx) — 부르는 쪽은 성공으로 본다
+     * @throws UnavailableException     카카오 장애·시간 초과·어드민 키 없음
+     */
+    void unlink(long kakaoUserId);
+
     record TokenInfo(long userId, long appId) {
     }
 
@@ -43,6 +52,13 @@ public interface KakaoClient {
     /** 카카오 토큰이 없거나 만료됐거나 형식이 틀림 → 401. */
     class InvalidTokenException extends RuntimeException {
         public InvalidTokenException(String message) {
+            super(message);
+        }
+    }
+
+    /** 카카오가 연결 끊기를 4xx 로 거절 — 대개 이미 끊긴 회원이다. */
+    class AlreadyUnlinkedException extends RuntimeException {
+        public AlreadyUnlinkedException(String message) {
             super(message);
         }
     }

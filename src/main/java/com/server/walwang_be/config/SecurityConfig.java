@@ -65,6 +65,8 @@ public class SecurityConfig {
                                 "/user/oauth/kakao", "/user/oauth/kakao/signUp",
                                 "/user/password-reset/send", "/user/password-reset/confirm").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/check-nickname").permitAll()
+                        // 카카오 서버가 부른다. JWT 대신 어드민 키 헤더로 확인한다(KakaoLinkService).
+                        .requestMatchers("/user/oauth/kakao/unlink-callback").permitAll()
                         // /user/logout 포함 나머지는 인증 필요
                         .anyRequest().authenticated())
                 .exceptionHandling(handling ->
