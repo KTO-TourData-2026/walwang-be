@@ -37,6 +37,20 @@ class EmailSignupPolicyTest {
     }
 
     @Test
+    void 카카오는_이메일이_닫히는_바로_그_시각에_열린다() {
+        EmailSignupPolicy before = policyAt("2026-12-21T14:59:59Z");
+        EmailSignupPolicy at = policyAt("2026-12-21T15:00:00Z");
+
+        assertThat(before.isKakaoOpen()).isFalse();
+        assertThatThrownBy(before::requireKakaoOpen)
+                .isInstanceOf(EmailSignupPolicy.KakaoNotOpenException.class);
+        assertThat(at.isKakaoOpen()).isTrue();
+        // 이메일이 닫힌 상태 = 카카오가 열린 상태. 둘 다 막혀 가입할 길이 없는 순간이 없다
+        assertThat(before.isClosed()).isFalse();
+        assertThat(at.isClosed()).isTrue();
+    }
+
+    @Test
     void 설정값으로_시각을_바꿀_수_있다() {
         EmailSignupPolicy policy = new EmailSignupPolicy(
                 new SignupProperties("2026-11-01T00:00:00+09:00"), clockAt("2026-11-23T00:00:00Z"));

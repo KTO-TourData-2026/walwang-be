@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 
 /**
- * 이메일 신규 가입 종료 (KAN-36).
+ * 가입 방식 전환 시각 — 이메일 신규 가입 종료(KAN-36)와 카카오 로그인·가입 시작(KAN-33).
  *
  * 12-22판 약관 4조 2항: 회원가입은 카카오 계정으로 한다. 3항: 12/21까지 이메일로 가입한 회원은
  * 이메일·비밀번호로 계속 로그인한다. 그래서 막는 것은 "새로 가입하는 길"뿐이다.
@@ -21,12 +21,18 @@ import java.time.format.DateTimeParseException;
  * 플래그가 아니라 시각으로 둔다. 배포일과 시행일이 어긋나도 시행일 0시에 정확히 닫히고,
  * 누가 플래그를 켜는 것을 잊을 일이 없다.
  *
+ * 카카오는 같은 시각에 열린다. 카카오 회원번호는 12-22판 처리방침·동의서에 처음 들어가는 항목이라
+ * 그 전에 받으면 처리방침에 없는 정보를 수집하게 된다. 코드가 시행일보다 먼저 배포되더라도
+ * 카카오 API 는 이 시각 전까지 404로 닫혀 있다. 이메일이 닫히는 순간과 카카오가 열리는 순간이
+ * 한 값이라 그 사이에 가입할 길이 없어지는 공백도 생기지 않는다.
+ *
  * 시각 형식이 틀리면 앱이 뜨지 않는다 — 조용히 기본값으로 떨어지면 잘못 넣은 값을 알아챌 수 없다.
  */
 @Component
 public class EmailSignupPolicy {
 
     static final String CLOSED_MESSAGE = "이메일 회원가입이 종료되었습니다. 카카오 계정으로 가입해 주세요.";
+    static final String KAKAO_NOT_OPEN_MESSAGE = "카카오 로그인은 아직 이용할 수 없습니다.";
 
     private final Instant closesAt;
     private final Clock clock;
@@ -53,6 +59,18 @@ public class EmailSignupPolicy {
         }
     }
 
+    /** 카카오 로그인·가입이 열려 있는지. 이메일 가입이 닫히는 순간 열린다. */
+    public boolean isKakaoOpen() {
+        return isClosed();
+    }
+
+    /** 열리기 전이면 404. 카카오 API 를 부르기도 전에 막는다 — 회원번호를 받는 것 자체가 수집이다. */
+    public void requireKakaoOpen() {
+        if (!isKakaoOpen()) {
+            throw new KakaoNotOpenException(KAKAO_NOT_OPEN_MESSAGE);
+        }
+    }
+
     public Instant closesAt() {
         return closesAt;
     }
@@ -63,6 +81,13 @@ public class EmailSignupPolicy {
         } catch (DateTimeParseException e) {
             throw new IllegalStateException(
                     "signup.email-closes-at 형식이 잘못됐습니다. 예: 2026-12-22T00:00:00+09:00", e);
+        }
+    }
+
+    /** 아직 열지 않은 기능 → 404. */
+    public static class KakaoNotOpenException extends RuntimeException {
+        public KakaoNotOpenException(String message) {
+            super(message);
         }
     }
 

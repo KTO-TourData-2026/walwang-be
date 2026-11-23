@@ -5,6 +5,9 @@ import com.server.walwang_be.dto.CourseRenameRequest;
 import com.server.walwang_be.dto.EmailVerificationConfirmRequest;
 import com.server.walwang_be.dto.EmailVerificationConfirmResponse;
 import com.server.walwang_be.dto.EmailVerificationSendRequest;
+import com.server.walwang_be.dto.KakaoLoginRequest;
+import com.server.walwang_be.dto.KakaoLoginResponse;
+import com.server.walwang_be.dto.KakaoSignUpRequest;
 import com.server.walwang_be.dto.MyReviewResponse;
 import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
@@ -21,6 +24,7 @@ import com.server.walwang_be.security.BearerTokenResolver;
 import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.CourseService;
 import com.server.walwang_be.service.EmailVerificationService;
+import com.server.walwang_be.service.KakaoAuthService;
 import com.server.walwang_be.service.PassportService;
 import com.server.walwang_be.service.StoreService;
 import com.server.walwang_be.service.UserService;
@@ -65,6 +69,7 @@ public class UserController {
     private final PassportService passportService;
     private final StoreService storeService;
     private final CourseService courseService;
+    private final KakaoAuthService kakaoAuthService;
 
     /**
      * 가입 인증 코드 발송.
@@ -92,6 +97,34 @@ public class UserController {
     public ResponseEntity<Void> signUp(@Valid @RequestBody SignUpRequest request) {
         userService.signUp(request);
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 카카오 로그인. 카카오 전용 회원, 카카오를 연동한 이메일 회원 모두 여기로 들어온다.
+     *
+     * LOGIN 이면 Authorization 헤더(access) + 본문 refreshToken, 처음 보는 카카오 계정이면
+     * SIGNUP_REQUIRED + signupToken(10분).
+     * 401 카카오 토큰 오류·다른 앱 토큰 / 409 같은 이메일의 이메일 회원 있음·가입 불가 계정
+     * / 503 카카오 장애 / 404 2026-12-22 전(아직 열지 않음)
+     */
+    @PostMapping("/oauth/kakao")
+    public ResponseEntity<KakaoLoginResponse> kakaoLogin(@Valid @RequestBody KakaoLoginRequest request) {
+        KakaoAuthService.LoginOutcome outcome = kakaoAuthService.login(request.kakaoAccessToken());
+        if (outcome.tokens() == null) {
+            return ResponseEntity.ok(KakaoLoginResponse.signupRequired(outcome.signupToken()));
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.AUTHORIZATION, BearerTokenResolver.PREFIX + outcome.tokens().accessToken())
+                .body(KakaoLoginResponse.login(outcome.tokens().refreshToken()));
+    }
+
+    /**
+     * 카카오 가입. 성공하면 로그인과 같은 응답(Authorization 헤더 + 본문 refreshToken).
+     * 403 signupToken 만료 / 409 닉네임 중복·이미 가입됨 / 400 필수 약관 미동의
+     */
+    @PostMapping("/oauth/kakao/signUp")
+    public ResponseEntity<RefreshTokenResponse> kakaoSignUp(@Valid @RequestBody KakaoSignUpRequest request) {
+        return toTokenResponse(kakaoAuthService.signUp(request));
     }
 
     /**

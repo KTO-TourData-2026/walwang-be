@@ -1,6 +1,7 @@
 package com.server.walwang_be.controller;
 
 import com.server.walwang_be.client.EmailSender;
+import com.server.walwang_be.client.KakaoClient;
 import com.server.walwang_be.client.ReceiptOcrClient;
 import com.server.walwang_be.service.EmailSignupPolicy;
 import com.server.walwang_be.service.EmailVerificationService;
@@ -71,6 +72,27 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UserService.TooManyLoginAttemptsException.class)
     public ResponseEntity<Map<String, String>> handleTooManyLoginAttempts(UserService.TooManyLoginAttemptsException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 카카오 토큰 없음·만료·다른 앱 토큰 → 401. 앱은 카카오 로그인을 다시 띄운다. */
+    @ExceptionHandler(KakaoClient.InvalidTokenException.class)
+    public ResponseEntity<Map<String, String>> handleKakaoInvalidToken(KakaoClient.InvalidTokenException e) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 카카오 장애·시간 초과·설정 누락 → 503. */
+    @ExceptionHandler(KakaoClient.UnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleKakaoUnavailable(KakaoClient.UnavailableException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 카카오 로그인 시작 전(2026-12-22 이전) → 404. 아직 없는 기능으로 보인다. */
+    @ExceptionHandler(EmailSignupPolicy.KakaoNotOpenException.class)
+    public ResponseEntity<Map<String, String>> handleKakaoNotOpen(EmailSignupPolicy.KakaoNotOpenException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("message", e.getMessage()));
     }
 

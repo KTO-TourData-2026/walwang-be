@@ -142,14 +142,7 @@ public class UserService {
                 .emailVerifiedAt(verifiedAt)
                 .build());
 
-        List<UserAgreement> agreements = request.agreements().stream()
-                .map(a -> UserAgreement.builder()
-                        .user(user)
-                        .termCode(a.termCode())
-                        .agreed(a.agreed())
-                        .build())
-                .toList();
-        userAgreementRepository.saveAll(agreements);
+        userAgreementRepository.saveAll(toAgreements(user, request.agreements()));
 
         afterCommit(() -> emailVerificationService.consume(request.verificationToken()));
     }
@@ -296,7 +289,8 @@ public class UserService {
         return userRepository.existsByNickname(nickname);
     }
 
-    private TokenResponse issueTokens(UUID userId) {
+    /** 로그인·가입 공용. 카카오 로그인(KakaoAuthService)도 같은 방식으로 토큰을 받는다. */
+    TokenResponse issueTokens(UUID userId) {
         String accessToken = jwtProvider.createAccessToken(userId);
         String refreshToken = UUID.randomUUID().toString();
         refreshTokenRepository.save(refreshToken, userId);
@@ -323,8 +317,19 @@ public class UserService {
         }
     }
 
-    /** 필수 약관이 모두 동의(true) 상태로 넘어왔는지 확인한다. */
-    private void validateRequiredAgreements(List<AgreementRequest> agreements) {
+    /** 동의 내역 행. 이메일 가입과 카카오 가입이 같은 형식으로 남긴다. */
+    static List<UserAgreement> toAgreements(User user, List<AgreementRequest> agreements) {
+        return agreements.stream()
+                .map(a -> UserAgreement.builder()
+                        .user(user)
+                        .termCode(a.termCode())
+                        .agreed(a.agreed())
+                        .build())
+                .toList();
+    }
+
+    /** 필수 약관이 모두 동의(true) 상태로 넘어왔는지 확인한다. 카카오 가입도 AGE_14 까지 똑같이 받는다. */
+    static void validateRequiredAgreements(List<AgreementRequest> agreements) {
         Map<TermCode, Boolean> agreed = agreements.stream()
                 .collect(Collectors.toMap(AgreementRequest::termCode,
                         AgreementRequest::agreed,

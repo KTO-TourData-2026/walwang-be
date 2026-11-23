@@ -108,6 +108,18 @@ public class User {
         return password != null;
     }
 
+    /**
+     * 카카오 전용 회원의 이메일을 카카오가 준 최신 값으로 맞춘다. null 이면 지운다(이메일 제공 동의 철회).
+     *
+     * 이메일 회원에게는 쓰지 않는다 — 그 회원의 이메일은 로그인 아이디라 카카오 값으로 덮으면 로그인을 못 한다.
+     */
+    public void syncKakaoEmail(String email) {
+        if (hasPassword()) {
+            throw new IllegalStateException("이메일 회원의 이메일은 카카오 값으로 바꾸지 않습니다.");
+        }
+        this.email = email;
+    }
+
     /** 가입 방식. 비밀번호가 있으면 이메일 회원이다 — 카카오 전용 회원은 비밀번호 없이 만들어진다. */
     public LoginType loginType() {
         return hasPassword() ? LoginType.EMAIL : LoginType.KAKAO;
