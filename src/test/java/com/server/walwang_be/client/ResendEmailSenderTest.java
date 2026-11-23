@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.server.walwang_be.config.ResendProperties;
 import com.server.walwang_be.repo.EmailVerificationRepository;
+import com.server.walwang_be.repo.PasswordResetRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,29 @@ class ResendEmailSenderTest {
         // 본문에 받는 주소를 넣지 않는다. 처리방침상 나가는 것은 주소(수신자)와 코드가 든 본문뿐이다.
         assertThat((String) body.get("html")).doesNotContain(TO);
         assertThat((String) body.get("text")).doesNotContain(TO);
+    }
+
+    // ── 비밀번호 재설정 본문 (KAN-37) ─────────────────
+
+    @Test
+    void 재설정_메일_본문의_유효시간은_Redis_TTL_과_같다() {
+        // 처리방침 12-22판 4조의 "10분". 바꾸려면 방침·템플릿·CODE_TTL 을 함께 바꿔야 한다.
+        ResendEmailSender sender = sender(properties(null, false));
+        String minutes = PasswordResetRepository.CODE_TTL.toMinutes() + "분간";
+
+        assertThat(PasswordResetRepository.CODE_TTL).isEqualTo(Duration.ofMinutes(10));
+        assertThat(sender.renderResetHtml(CODE)).contains(minutes).contains(CODE).contains("비밀번호 재설정");
+        assertThat(sender.renderResetText(CODE)).contains(minutes).contains("재설정 코드: " + CODE);
+    }
+
+    @Test
+    void 재설정_메일_요청_본문에는_주소_제목_본문만_있고_제목에_코드가_없다() {
+        Map<String, Object> body = sender(properties(KEY, false)).resetRequestBody(TO, CODE);
+
+        assertThat(body).containsOnlyKeys("from", "to", "subject", "html", "text");
+        assertThat(body.get("to")).isEqualTo(List.of(TO));
+        assertThat(body.get("subject")).isEqualTo("[왈왕] 비밀번호 재설정 코드");
+        assertThat((String) body.get("subject")).doesNotContain(CODE);
     }
 
     // ── 로그 ─────────────────────────────────────────

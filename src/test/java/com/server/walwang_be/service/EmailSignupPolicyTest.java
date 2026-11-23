@@ -51,6 +51,13 @@ class EmailSignupPolicyTest {
     }
 
     @Test
+    void 비밀번호_재설정도_같은_시각에_열린다() {
+        assertThatThrownBy(() -> policyAt("2026-12-21T14:59:59Z").requirePasswordResetOpen())
+                .isInstanceOf(EmailSignupPolicy.PasswordResetNotOpenException.class);
+        policyAt("2026-12-21T15:00:00Z").requirePasswordResetOpen();
+    }
+
+    @Test
     void 설정값으로_시각을_바꿀_수_있다() {
         EmailSignupPolicy policy = new EmailSignupPolicy(
                 new SignupProperties("2026-11-01T00:00:00+09:00"), clockAt("2026-11-23T00:00:00Z"));

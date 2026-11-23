@@ -96,6 +96,13 @@ public class GlobalExceptionHandler {
                 .body(Map.of("message", e.getMessage()));
     }
 
+    /** 비밀번호 재설정 시작 전(2026-12-22 이전) → 404. */
+    @ExceptionHandler(EmailSignupPolicy.PasswordResetNotOpenException.class)
+    public ResponseEntity<Map<String, String>> handlePasswordResetNotOpen(EmailSignupPolicy.PasswordResetNotOpenException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("message", e.getMessage()));
+    }
+
     /** 이메일 신규 가입 종료(2026-12-22~) → 410. 다시 시도해도 소용없다는 뜻이라 4xx 중에서도 410이다. */
     @ExceptionHandler(EmailSignupPolicy.SignupClosedException.class)
     public ResponseEntity<Map<String, String>> handleSignupClosed(EmailSignupPolicy.SignupClosedException e) {

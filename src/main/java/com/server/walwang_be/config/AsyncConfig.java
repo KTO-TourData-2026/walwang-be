@@ -47,6 +47,25 @@ public class AsyncConfig {
      * 티맵 풀과 나눈다 — 코스 조회가 구간을 한꺼번에 밀어 넣는 사이에
      * 짧게 끝날 갱신 호출까지 같이 밀리면 안 된다.
      */
+    /**
+     * 비밀번호 재설정 메일(KAN-37). 응답을 먼저 돌려주고 메일은 여기서 보낸다 —
+     * 가입된 주소일 때만 Resend 를 부르므로, 요청 스레드에서 보내면 응답이 느린 것으로 가입 여부가 드러난다.
+     *
+     * 큐가 넘치면 버린다. 이용자는 1분 뒤 다시 요청하면 된다(쿨다운).
+     */
+    @Bean("mailExecutor")
+    public Executor mailExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(50);
+        executor.setThreadNamePrefix("mail-");
+        executor.setRejectedExecutionHandler((task, rejected) -> {
+        });
+        executor.initialize();
+        return executor;
+    }
+
     @Bean("embeddingExecutor")
     public Executor embeddingExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

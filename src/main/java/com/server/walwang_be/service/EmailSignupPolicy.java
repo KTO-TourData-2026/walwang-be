@@ -33,6 +33,7 @@ public class EmailSignupPolicy {
 
     static final String CLOSED_MESSAGE = "이메일 회원가입이 종료되었습니다. 카카오 계정으로 가입해 주세요.";
     static final String KAKAO_NOT_OPEN_MESSAGE = "카카오 로그인은 아직 이용할 수 없습니다.";
+    static final String PASSWORD_RESET_NOT_OPEN_MESSAGE = "비밀번호 재설정은 아직 이용할 수 없습니다.";
 
     private final Instant closesAt;
     private final Clock clock;
@@ -71,6 +72,16 @@ public class EmailSignupPolicy {
         }
     }
 
+    /**
+     * 비밀번호 재설정(KAN-37)도 같은 시각에 열린다. 재설정 메일 발송은 12-22판 처리방침에서
+     * Resend 위탁 업무에 처음 들어간다 — 지금 시행 중인 판은 "인증 메일 발송"만 맡기고 있다.
+     */
+    public void requirePasswordResetOpen() {
+        if (!isClosed()) {
+            throw new PasswordResetNotOpenException(PASSWORD_RESET_NOT_OPEN_MESSAGE);
+        }
+    }
+
     public Instant closesAt() {
         return closesAt;
     }
@@ -87,6 +98,13 @@ public class EmailSignupPolicy {
     /** 아직 열지 않은 기능 → 404. */
     public static class KakaoNotOpenException extends RuntimeException {
         public KakaoNotOpenException(String message) {
+            super(message);
+        }
+    }
+
+    /** 아직 열지 않은 기능 → 404. */
+    public static class PasswordResetNotOpenException extends RuntimeException {
+        public PasswordResetNotOpenException(String message) {
             super(message);
         }
     }

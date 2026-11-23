@@ -45,15 +45,20 @@ public class ResendEmailSender implements EmailSender {
 
     /** 코드를 넣지 않는다. 제목은 알림 미리보기·메일 목록에 그대로 드러난다. */
     static final String SUBJECT = "[왈왕] 이메일 인증 코드";
+    static final String RESET_SUBJECT = "[왈왕] 비밀번호 재설정 코드";
 
     private static final String HTML_TEMPLATE = "templates/mail/verification-email.mustache";
     private static final String TEXT_TEMPLATE = "templates/mail/verification-email.txt.mustache";
+    private static final String RESET_HTML_TEMPLATE = "templates/mail/password-reset-email.mustache";
+    private static final String RESET_TEXT_TEMPLATE = "templates/mail/password-reset-email.txt.mustache";
 
     private final ResendProperties properties;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final Template htmlTemplate;
     private final Template textTemplate;
+    private final Template resetHtmlTemplate;
+    private final Template resetTextTemplate;
 
     public ResendEmailSender(ResendProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
@@ -69,6 +74,8 @@ public class ResendEmailSender implements EmailSender {
         this.htmlTemplate = compile(Mustache.compiler(), HTML_TEMPLATE);
         // 평문에는 HTML 이스케이프가 맞지 않는다. 지금은 숫자뿐이라 결과가 같지만 엉뚱한 &amp;가 섞이지 않게 끈다.
         this.textTemplate = compile(Mustache.compiler().escapeHTML(false), TEXT_TEMPLATE);
+        this.resetHtmlTemplate = compile(Mustache.compiler(), RESET_HTML_TEMPLATE);
+        this.resetTextTemplate = compile(Mustache.compiler().escapeHTML(false), RESET_TEXT_TEMPLATE);
     }
 
     /** 스텁으로 뜨는 것을 조용히 넘기지 않는다. 운영에서 키가 빠지면 아무도 가입하지 못한다. */
@@ -88,9 +95,18 @@ public class ResendEmailSender implements EmailSender {
 
     @Override
     public void sendVerificationCode(String to, String code) {
+        send(code, () -> requestBody(to, code));
+    }
+
+    @Override
+    public void sendPasswordResetCode(String to, String code) {
+        send(code, () -> resetRequestBody(to, code));
+    }
+
+    private void send(String code, java.util.function.Supplier<Map<String, Object>> body) {
         if (!properties.configured()) {
             if (properties.logsCodeInStub()) {
-                log.warn("[메일 스텁] 발송을 건너뜁니다. 인증 코드: {}", code);
+                log.warn("[메일 스텁] 발송을 건너뜁니다. 코드: {}", code);
             } else {
                 log.warn("[메일 스텁] 발송을 건너뜁니다. 코드는 Redis에만 저장돼 있습니다.");
             }
@@ -102,12 +118,12 @@ public class ResendEmailSender implements EmailSender {
                     .uri(properties.baseUrlOrDefault() + "/emails")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.apiKey())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(objectMapper.writeValueAsString(requestBody(to, code)))
+                    .body(objectMapper.writeValueAsString(body.get()))
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException e) {
             log.warn("=== RESEND ERROR status={} name={} ===", e.getStatusCode(), errorName(e));
-            throw new MailUnavailableException("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
+            throw new MailUnavailableException("메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
         } catch (RestClientException e) {
             // 연결 실패·타임아웃 등. 예외 메시지에 무엇이 섞일지 몰라 종류만 남긴다.
             Throwable root = e;
@@ -115,7 +131,7 @@ public class ResendEmailSender implements EmailSender {
                 root = root.getCause();
             }
             log.warn("=== RESEND CALL FAILED {} ===", root.getClass().getName());
-            throw new MailUnavailableException("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
+            throw new MailUnavailableException("메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
         }
     }
 
@@ -128,6 +144,25 @@ public class ResendEmailSender implements EmailSender {
         body.put("html", renderHtml(code));
         body.put("text", renderText(code));
         return body;
+    }
+
+    /** 재설정 메일 본문. 인증 메일과 필드가 같고 제목·템플릿만 다르다. */
+    Map<String, Object> resetRequestBody(String to, String code) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("from", properties.fromOrDefault());
+        body.put("to", List.of(to));
+        body.put("subject", RESET_SUBJECT);
+        body.put("html", resetHtmlTemplate.execute(Map.of("code", code)));
+        body.put("text", resetTextTemplate.execute(Map.of("code", code)));
+        return body;
+    }
+
+    String renderResetHtml(String code) {
+        return resetHtmlTemplate.execute(Map.of("code", code));
+    }
+
+    String renderResetText(String code) {
+        return resetTextTemplate.execute(Map.of("code", code));
     }
 
     String renderHtml(String code) {

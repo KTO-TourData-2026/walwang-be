@@ -11,6 +11,8 @@ import com.server.walwang_be.dto.KakaoSignUpRequest;
 import com.server.walwang_be.dto.MyReviewResponse;
 import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
+import com.server.walwang_be.dto.PasswordResetConfirmRequest;
+import com.server.walwang_be.dto.PasswordResetSendRequest;
 import com.server.walwang_be.dto.RefreshTokenResponse;
 import com.server.walwang_be.dto.SignUpRequest;
 import com.server.walwang_be.dto.TokenRequest;
@@ -26,6 +28,7 @@ import com.server.walwang_be.service.CourseService;
 import com.server.walwang_be.service.EmailVerificationService;
 import com.server.walwang_be.service.KakaoAuthService;
 import com.server.walwang_be.service.PassportService;
+import com.server.walwang_be.service.PasswordResetService;
 import com.server.walwang_be.service.StoreService;
 import com.server.walwang_be.service.UserService;
 import com.server.walwang_be.service.UserWithdrawalService;
@@ -70,6 +73,7 @@ public class UserController {
     private final StoreService storeService;
     private final CourseService courseService;
     private final KakaoAuthService kakaoAuthService;
+    private final PasswordResetService passwordResetService;
 
     /**
      * 가입 인증 코드 발송.
@@ -96,6 +100,28 @@ public class UserController {
     @PostMapping("/signUp")
     public ResponseEntity<Void> signUp(@Valid @RequestBody SignUpRequest request) {
         userService.signUp(request);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 비밀번호 재설정 코드 요청(이메일 회원). 가입 여부와 상관없이 200 — 없는 주소라도 같은 답이다.
+     * 한도 초과 429(주소 1분 1회·1시간 5회, IP 1시간 20회), 2026-12-22 전 404.
+     */
+    @PostMapping("/password-reset/send")
+    public ResponseEntity<Void> sendPasswordResetCode(
+            @Valid @RequestBody PasswordResetSendRequest request,
+            HttpServletRequest httpRequest) {
+        passwordResetService.sendCode(request.email(), clientIpResolver.resolve(httpRequest));
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 코드 확인 + 새 비밀번호. 성공하면 모든 기기에서 로그아웃되고 새 비밀번호로 다시 로그인한다.
+     * 코드 불일치·만료·횟수 초과 400, 2026-12-22 전 404.
+     */
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<Void> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        passwordResetService.confirm(request.email(), request.code(), request.newPassword());
         return ResponseEntity.ok().build();
     }
 
