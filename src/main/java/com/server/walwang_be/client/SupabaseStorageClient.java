@@ -44,7 +44,16 @@ public class SupabaseStorageClient {
                     .toBodilessEntity();
             return properties.publicUrl(path);
         } catch (RestClientException e) {
-            throw new IllegalStateException("사진 업로드에 실패했습니다.", e);
+            // 예전에는 IllegalStateException 이라 409(충돌)로 나갔다. 저장소 장애는 이용자 잘못이 아니고
+            // 다시 시도하면 될 수 있는 일이라 503 이다(KAN-91).
+            throw new StorageUnavailableException("사진을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", e);
+        }
+    }
+
+    /** 저장소(Supabase Storage) 업로드 실패 → 503. */
+    public static class StorageUnavailableException extends RuntimeException {
+        public StorageUnavailableException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 

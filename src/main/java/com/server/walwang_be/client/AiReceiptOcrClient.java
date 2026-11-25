@@ -2,6 +2,7 @@ package com.server.walwang_be.client;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.server.walwang_be.config.AiProperties;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatusCode;
@@ -17,6 +18,7 @@ import java.io.IOException;
 import java.util.UUID;
 
 /** POST /internal/ocr/verify 를 호출한다. */
+@Slf4j
 public class AiReceiptOcrClient implements ReceiptOcrClient {
 
     private final RestClient restClient;
@@ -45,9 +47,15 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(parts)
                     .retrieve()
-                    // 422는 "글자를 못 읽었다"는 뜻이라 장애와 구분해서 올린다.
-                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    // AI 서버의 422만 "글자를 못 읽었다"(이용자가 다시 찍으면 되는 일)이다.
+                    // 그 밖의 4xx 는 우리가 요청을 잘못 보낸 것이라 이용자에게는 장애(503)로 보인다(KAN-91).
+                    // 예전에는 4xx 를 전부 422로 올려, 우리 쪽 버그가 "영수증을 다시 찍으세요"로 보였다.
+                    .onStatus(status -> status.value() == 422, (req, res) -> {
                         throw new OcrUnreadableException("영수증에서 상호명을 읽지 못했습니다.");
+                    })
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                        log.warn("AI 서버가 OCR 요청을 거절했습니다 status={}", res.getStatusCode().value());
+                        throw new OcrUnavailableException("영수증 인증 서비스에 연결하지 못했습니다.", null);
                     })
                     .body(Response.class);
 
@@ -56,7 +64,7 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
             }
             return new OcrResult(response.matchedName(), response.similarity());
 
-        } catch (OcrUnreadableException e) {
+        } catch (OcrUnreadableException | OcrUnavailableException e) {
             throw e;
         } catch (RestClientException e) {
             throw new OcrUnavailableException("영수증 인증 서비스에 연결하지 못했습니다.", e);
