@@ -1,6 +1,7 @@
 package com.server.walwang_be.config;
 
 import com.server.walwang_be.repo.AdminLoginAttemptRepository;
+import com.server.walwang_be.security.AdminAccessDeniedHandler;
 import com.server.walwang_be.security.AdminAccountRegistry;
 import com.server.walwang_be.security.AdminAuthenticationHandlers;
 import com.server.walwang_be.security.AdminAuthenticationProvider;
@@ -104,6 +105,10 @@ public class AdminSecurityConfig {
                         .logoutUrl("/admin/logout")
                         .logoutSuccessHandler(handlers))
                 .httpBasic(AbstractHttpConfigurer::disable)
+                // CSRF 실패·권한 거절을 Whitelabel 403 대신 로그인 화면 안내로 돌린다(KAN-98).
+                // CsrfFilter 도 여기서 정한 핸들러를 쓴다.
+                .exceptionHandling(exceptions -> exceptions
+                        .accessDeniedHandler(new AdminAccessDeniedHandler()))
                 // 로그인 전 요청을 세션에 담아 두지 않는다. 로그인하면 늘 회원 목록으로 간다.
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .sessionManagement(session -> session

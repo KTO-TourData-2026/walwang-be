@@ -82,12 +82,16 @@ public class AdminController {
     public String login(@RequestParam(required = false) String error,
                         @RequestParam(required = false) String logout,
                         @RequestParam(required = false) String expired,
+                        @RequestParam(required = false) String csrf,
+                        @RequestParam(required = false) String denied,
                         HttpServletRequest request,
                         Model model) {
         model.addAttribute("title", "로그인");
         model.addAttribute("error", error != null);
         model.addAttribute("loggedOut", logout != null);
         model.addAttribute("expired", expired != null);
+        model.addAttribute("csrfRejected", csrf != null);
+        model.addAttribute("denied", denied != null);
         // nginx 헤더 설정이 맞는지 눈으로 확인하는 용도. 허용목록 안에서만 보이는 화면이다.
         model.addAttribute("clientIp", clientIpResolver.resolve(request));
         return "admin/login";
