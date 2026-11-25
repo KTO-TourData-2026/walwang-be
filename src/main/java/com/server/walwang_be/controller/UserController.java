@@ -13,6 +13,8 @@ import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
 import com.server.walwang_be.dto.PasswordResetConfirmRequest;
 import com.server.walwang_be.dto.PasswordResetSendRequest;
+import com.server.walwang_be.dto.ProfileImageResponse;
+import com.server.walwang_be.dto.ProfileSettingsRequest;
 import com.server.walwang_be.dto.RefreshTokenResponse;
 import com.server.walwang_be.dto.SignUpRequest;
 import com.server.walwang_be.dto.TokenRequest;
@@ -30,6 +32,7 @@ import com.server.walwang_be.service.KakaoAuthService;
 import com.server.walwang_be.service.KakaoLinkService;
 import com.server.walwang_be.service.PassportService;
 import com.server.walwang_be.service.PasswordResetService;
+import com.server.walwang_be.service.ProfileService;
 import com.server.walwang_be.service.StoreService;
 import com.server.walwang_be.service.UserService;
 import com.server.walwang_be.service.UserWithdrawalService;
@@ -40,6 +43,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
@@ -54,12 +58,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/user")
@@ -77,6 +84,7 @@ public class UserController {
     private final KakaoAuthService kakaoAuthService;
     private final PasswordResetService passwordResetService;
     private final KakaoLinkService kakaoLinkService;
+    private final ProfileService profileService;
 
     /**
      * 가입 인증 코드 발송.
@@ -145,6 +153,36 @@ public class UserController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.AUTHORIZATION, BearerTokenResolver.PREFIX + outcome.tokens().accessToken())
                 .body(KakaoLoginResponse.login(outcome.tokens().refreshToken()));
+    }
+
+    /**
+     * 여권·일기 공개 범위(KAN-41). PUBLIC | FRIENDS | PRIVATE, 기본 PRIVATE.
+     * 리뷰·리뷰 목록·닉네임·프로필 사진은 이 값과 상관없이 보인다.
+     */
+    @PatchMapping("/me/settings")
+    public ResponseEntity<Void> updateSettings(
+            @AuthenticationPrincipal UUID userId,
+            @Valid @RequestBody ProfileSettingsRequest request) {
+        profileService.changeVisibility(userId, request.profileVisibility());
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * 프로필 사진 등록·변경(KAN-41). multipart image: JPEG/PNG, 15MB.
+     * EXIF(GPS 등)를 지우고 긴 변 512px JPEG 로 저장한다. 400 형식 / 413 크기 / 503 저장소 장애
+     */
+    @PutMapping(value = "/me/profile-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ProfileImageResponse> changeProfileImage(
+            @AuthenticationPrincipal UUID userId,
+            @RequestPart("image") MultipartFile image) {
+        return ResponseEntity.ok(new ProfileImageResponse(profileService.changeProfileImage(userId, image)));
+    }
+
+    /** 프로필 사진 삭제(KAN-41). 저장소 파일까지 지우고 기본 이미지로. 사진이 없어도 200. */
+    @DeleteMapping("/me/profile-image")
+    public ResponseEntity<Void> removeProfileImage(@AuthenticationPrincipal UUID userId) {
+        profileService.removeProfileImage(userId);
+        return ResponseEntity.ok().build();
     }
 
     /**

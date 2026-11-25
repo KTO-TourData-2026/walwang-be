@@ -6,6 +6,7 @@ import com.server.walwang_be.client.ReceiptOcrClient;
 import com.server.walwang_be.client.SupabaseStorageClient;
 import com.server.walwang_be.service.EmailSignupPolicy;
 import com.server.walwang_be.service.EmailVerificationService;
+import com.server.walwang_be.service.ProfileService;
 import com.server.walwang_be.service.UserService;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -145,6 +146,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<Map<String, String>> handleNotFound(NoSuchElementException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 프로필 사진 15MB 초과 → 413. */
+    @ExceptionHandler(ProfileService.ImageTooLargeException.class)
+    public ResponseEntity<Map<String, String>> handleImageTooLarge(ProfileService.ImageTooLargeException e) {
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                 .body(Map.of("message", e.getMessage()));
     }
 
