@@ -7,11 +7,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 한 요청 안에서 쓰는 성동구 공사 데이터.
+ * 한 요청 안에서 쓰는 공사 반려동물 동반 데이터. 지역(법정동 시도·시군구)별로 받는다.
+ *
+ * 어느 지역을 부를지는 요청 좌표 근처 가게의 법정동 코드로 정한다(TourVerifier, KAN-51).
+ * 지금 쓰는 operation(areaBasedList2)만 쓰므로 운영계정 기능설명서에 새 operation 을 적지 않아도 된다.
  *
  * 요청마다 새로 만들어지고 응답이 나가면 버려진다 —
  * 여러 유저에게 재사용되는 캐시를 두면 공사 데이터를 우리가 보관하는 셈이 되어,
@@ -26,45 +32,74 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class TourDataProvider {
 
-    /** 성동구. 지금은 이 지역만 서비스한다. */
-    private static final String SEOUL = "11";
-    private static final String SEONGDONG = "200";
-    /** 성동구 전체가 102건이라 한 번에 받는다. */
+    /** 공사 API 의 법정동 코드 한 쌍. 서울 "11" / 성동구 "200" 같은 형식이다. */
+    public record Region(String regnCd, String signguCd) {
+    }
+
+    /** 가게에 법정동 코드가 아직 없을 때(전국 적재 전) 부르는 지역. 지금까지 서비스하던 곳이다. */
+    public static final Region SEONGDONG = new Region("11", "200");
+
+    /** 성동구 전체가 102건이다. 큰 구도 몇 쪽이면 끝난다. */
     private static final int PAGE_SIZE = 500;
+    /** 한 지역에서 이 이상 넘기지 않는다 — 요청마다 부르는 구조라 호출 수가 곧 일일 한도다. */
+    private static final int MAX_PAGES = 4;
 
     private final TourApiClient tourApiClient;
 
-    /** 이 요청에서 이미 불렀는지. 성공이든 실패든 한 번만 나간다. */
-    private List<Map<String, Object>> items;
+    /** 이 요청에서 이미 부른 지역. 성공이든 실패든 지역마다 한 번만 나간다. */
+    private final Map<Region, List<Map<String, Object>>> itemsByRegion = new HashMap<>();
 
     /**
-     * 성동구 전체 목록. 실패하면 빈 목록을 준다 —
+     * 한 지역의 전체 목록. 실패하면 빈 목록을 준다 —
      * 호출한 쪽은 그걸 "참고 정보 없음"으로 다루고 본래 응답을 그대로 내보낸다.
      */
+    public List<Map<String, Object>> items(Region region) {
+        return itemsByRegion.computeIfAbsent(region, this::fetch);
+    }
+
+    /** 성동구 목록. 주변 관광지(NearbyPlaceFinder)가 아직 이 지역만 본다 — 전국 확대 작업에서 바꾼다. */
     public List<Map<String, Object>> seongdongItems() {
-        if (items != null) {
-            return items;
-        }
-        try {
-            items = tourApiClient
-                    .areaBasedList(SEOUL, SEONGDONG, null, PAGE_SIZE, 1, true)
-                    .items();
-        } catch (RuntimeException e) {
-            log.warn("공사 데이터 조회 실패, 빈 목록으로 응답합니다: {}", e.getMessage());
-            items = List.of();
-        }
-        return items;
+        return items(SEONGDONG);
     }
 
     /**
-     * 좌표가 있는 항목만 매칭용 지점으로 바꾼 것.
+     * 여러 지역의 매칭용 지점. 좌표가 있는 항목만 쓴다.
      *
      * 지도와 코스가 같은 목록을 쓴다 — 각자 변환하면 같은 요청에서 같은 일을 두 번 한다.
      * 좌표가 없는 항목은 견줄 기준이 없어 버린다.
      */
-    public List<TourStoreMatcher.TourPoint> seongdongPoints() {
-        List<Map<String, Object>> source = seongdongItems();
+    public List<TourStoreMatcher.TourPoint> points(Collection<Region> regions) {
+        List<TourStoreMatcher.TourPoint> points = new ArrayList<>();
+        for (Region region : new LinkedHashSet<>(regions)) {
+            points.addAll(toPoints(items(region)));
+        }
+        return points;
+    }
 
+    public List<TourStoreMatcher.TourPoint> seongdongPoints() {
+        return points(List.of(SEONGDONG));
+    }
+
+    private List<Map<String, Object>> fetch(Region region) {
+        try {
+            List<Map<String, Object>> all = new ArrayList<>();
+            for (int page = 1; page <= MAX_PAGES; page++) {
+                TourApiClient.TourResponse response = tourApiClient
+                        .areaBasedList(region.regnCd(), region.signguCd(), null, PAGE_SIZE, page, true);
+                all.addAll(response.items());
+                if (response.items().size() < PAGE_SIZE || all.size() >= response.totalCount()) {
+                    return all;
+                }
+            }
+            log.warn("공사 데이터가 {}쪽을 넘어 일부만 씁니다 region={}", MAX_PAGES, region);
+            return all;
+        } catch (RuntimeException e) {
+            log.warn("공사 데이터 조회 실패, 빈 목록으로 응답합니다 region={}: {}", region, e.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<TourStoreMatcher.TourPoint> toPoints(List<Map<String, Object>> source) {
         List<TourStoreMatcher.TourPoint> points = new ArrayList<>(source.size());
         for (Map<String, Object> item : source) {
             Double lat = toDouble(item.get("mapy"));

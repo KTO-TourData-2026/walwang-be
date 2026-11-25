@@ -89,6 +89,24 @@ public class StoreService {
         return toCards(stores, null, demo);
     }
 
+    /**
+     * 가게명 검색, 가까운 순(KAN-51). 이름 검색과 같은 상한(50)과 같은 이름 축(demo)을 쓴다.
+     *
+     * 검색어의 % _ \ 는 글자 그대로 찾도록 이스케이프한다 —
+     * 이름순 검색(파생 쿼리 Containing)도 Spring Data 가 같은 이스케이프를 해 준다.
+     */
+    public List<StoreCardResponse> searchNearest(String keyword, double lat, double lng, boolean demo) {
+        String pattern = escapeLike(keyword);
+        List<Store> stores = demo
+                ? storeRepository.searchDisplayNameNearest(pattern, lat, lng, SEARCH_LIMIT)
+                : storeRepository.searchNameNearest(pattern, lat, lng, SEARCH_LIMIT);
+        return toCards(stores, null, demo);
+    }
+
+    static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     /** 검색 정렬 순서. 이름이 같을 때를 storeId 로 갈라 순서를 하나로 정한다. */
     static Sort searchOrder(String nameProperty) {
         return Sort.by(nameProperty).and(Sort.by("storeId"));
@@ -129,10 +147,14 @@ public class StoreService {
                 .findVisibleByStore(storeId, BlindStatus.NORMAL, viewerId,
                         PageRequest.of(0, THUMBNAIL_LIMIT))
                 .map(Review::getThumbnailUrl)
-                .getContent();
+                .getContent().stream()
+                // 썸네일이 없는 리뷰(사진 처리 전·실패)는 빈칸 대신 빼서 앱이 null 을 걸러 낼 필요가 없게 한다.
+                .filter(Objects::nonNull)
+                .toList();
 
+        boolean petVerified = petVerified(store);
         return StoreDetailResponse.of(store, tags, sizeStatus, lastVerifiedAt, thumbnailUrls, demo,
-                petVerified(store));
+                petVerified, petVerified ? StoreDetailResponse.SOURCE_KTO : null);
     }
 
     /**

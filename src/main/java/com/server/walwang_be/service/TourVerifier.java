@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.UUID;
 
@@ -76,7 +77,9 @@ public class TourVerifier {
      * 한 지점 주변만 좁혀 판정한다.
      *
      * 판정에 영향을 주는 것은 중심 근처의 공사 지점뿐이라 그것만 남긴다 —
-     * 성동구 전체 항목을 수천 건 후보와 견주면 대부분 무관한 조합에 시간을 쓴다.
+     * 지역 전체 항목을 수천 건 후보와 견주면 대부분 무관한 조합에 시간을 쓴다.
+     *
+     * 어느 지역의 공사 데이터를 부를지는 후보 가게의 법정동 코드로 정한다(regionsOf).
      *
      * pool은 호출한 쪽이 넉넉히 넘겨야 한다(within 이 radius + 600m 로 읽는 이유).
      * 공사 데이터를 못 받으면 빈 집합이다 — 호출한 쪽은 그걸 "확인 안 됨"으로 다룬다.
@@ -86,7 +89,7 @@ public class TourVerifier {
             return Set.of();
         }
         long startedAt = System.currentTimeMillis();
-        List<TourStoreMatcher.TourPoint> points = tourDataProvider.seongdongPoints().stream()
+        List<TourStoreMatcher.TourPoint> points = tourDataProvider.points(regionsOf(pool)).stream()
                 .filter(point -> GeoDistance.between(lat, lng, point.lat(), point.lng())
                         <= radiusMeters)
                 .toList();
@@ -104,6 +107,30 @@ public class TourVerifier {
                 System.currentTimeMillis() - startedAt);
 
         return verified;
+    }
+
+    /**
+     * 공사 API 를 부를 지역. 요청 좌표 근처 가게(pool)의 법정동 코드로 정한다(KAN-51).
+     *
+     * 법정동 코드가 없는 가게가 하나라도 있으면 성동구를 함께 부른다 — 전국 적재 전에는
+     * 모든 가게가 코드 없이 성동구에 있고, 적재 중에는 두 상태가 섞여 있을 수 있다.
+     * 반경이 넓으면(최대 5km + 600m) 여러 구가 걸린다. 지역마다 요청 1번이라 호출 수에 바로 영향을 준다.
+     */
+    static Set<TourDataProvider.Region> regionsOf(List<Store> pool) {
+        Set<TourDataProvider.Region> regions = pool.stream()
+                .filter(store -> hasText(store.getLdongRegnCd()) && hasText(store.getLdongSignguCd()))
+                .map(store -> new TourDataProvider.Region(store.getLdongRegnCd(), store.getLdongSignguCd()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        boolean anyWithoutCode = pool.stream()
+                .anyMatch(store -> !hasText(store.getLdongRegnCd()) || !hasText(store.getLdongSignguCd()));
+        if (anyWithoutCode) {
+            regions.add(TourDataProvider.SEONGDONG);
+        }
+        return regions;
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     /**

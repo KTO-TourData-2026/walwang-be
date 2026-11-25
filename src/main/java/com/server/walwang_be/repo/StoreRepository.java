@@ -41,6 +41,37 @@ public interface StoreRepository extends JpaRepository<Store, UUID> {
     List<Store> findByNameContainingIgnoreCase(String keyword, Pageable pageable);
 
     /**
+     * 실제 상호 부분 일치 검색, 요청 좌표에서 가까운 순(KAN-51). 실제 모드에서 쓴다.
+     *
+     * pattern 은 호출부가 % _ \ 를 이스케이프해 넘긴다(StoreService.escapeLike).
+     * 거리가 같으면 store_id 로 갈라 순서를 하나로 정한다.
+     * 이름 조건이 먼저 좁히므로 거리 계산은 걸린 행에만 일어난다 —
+     * 전국 확대 뒤에는 이름 trigram 인덱스가 있어야 좁히는 단계가 빠르다(인덱스 정리 작업).
+     */
+    @Query(value = """
+            SELECT * FROM stores s
+            WHERE s.name ILIKE '%' || :pattern || '%' ESCAPE '\\'
+            ORDER BY ST_Distance(s.geog, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography), s.store_id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Store> searchNameNearest(@Param("pattern") String pattern,
+                                  @Param("lat") double lat,
+                                  @Param("lng") double lng,
+                                  @Param("limit") int limit);
+
+    /** 가명 부분 일치 검색, 가까운 순. 시연 모드에서 쓴다. display_name 이 비어 있으면 빠지는 건 이름순과 같다. */
+    @Query(value = """
+            SELECT * FROM stores s
+            WHERE s.display_name ILIKE '%' || :pattern || '%' ESCAPE '\\'
+            ORDER BY ST_Distance(s.geog, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography), s.store_id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Store> searchDisplayNameNearest(@Param("pattern") String pattern,
+                                         @Param("lat") double lat,
+                                         @Param("lng") double lng,
+                                         @Param("limit") int limit);
+
+    /**
      * 가명 부분 일치 검색. 시연 모드에서 쓴다.
      *
      * 화면에 나가는 이름으로 찾게 해서 검색어와 결과가 어긋나지 않게 한다.

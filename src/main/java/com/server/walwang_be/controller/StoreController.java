@@ -8,6 +8,8 @@ import com.server.walwang_be.dto.StoreDetailResponse;
 import com.server.walwang_be.entity.DogSize;
 import com.server.walwang_be.service.MapStoreService;
 import com.server.walwang_be.service.StoreService;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -49,16 +51,32 @@ public class StoreController {
             @RequestParam double lng,
             @RequestParam(defaultValue = "2000") @Min(1) @Max(5000) int radius,
             @RequestParam(required = false) DogSize size,
-            @RequestParam(defaultValue = "false") boolean demo) {
-        return ResponseEntity.ok(mapStoreService.findVerifiedNearby(lat, lng, radius, size, demo));
+            @RequestParam(defaultValue = "false") boolean demo,
+            @RequestParam(defaultValue = "" + MapStoreService.DEFAULT_LIMIT)
+            @Min(1) @Max(MapStoreService.MAX_LIMIT) int limit) {
+        return ResponseEntity.ok(mapStoreService.findVerifiedNearby(lat, lng, radius, size, demo, limit));
     }
 
-    /** 가게명 부분 일치 검색. */
+    /**
+     * 가게명 부분 일치 검색. 최대 50건.
+     *
+     * lat·lng 를 함께 주면 가까운 순, 안 주면 이름순이다. 하나만 주면 400 —
+     * 반쪽 좌표로 엉뚱한 순서를 내보내는 것보다 앱이 바로 알아차리는 편이 낫다.
+     * 좌표는 정렬에만 쓰고 저장하지 않는다(처리방침 "위치정보 수집하지 않음").
+     */
     @GetMapping("/search")
     public ResponseEntity<List<StoreCardResponse>> search(
             @RequestParam @NotBlank String keyword,
+            @RequestParam(required = false) @DecimalMin("-90") @DecimalMax("90") Double lat,
+            @RequestParam(required = false) @DecimalMin("-180") @DecimalMax("180") Double lng,
             @RequestParam(defaultValue = "false") boolean demo) {
-        return ResponseEntity.ok(storeService.search(keyword, demo));
+        if ((lat == null) != (lng == null)) {
+            throw new IllegalArgumentException("lat 과 lng 는 함께 보내야 합니다.");
+        }
+        if (lat == null) {
+            return ResponseEntity.ok(storeService.search(keyword, demo));
+        }
+        return ResponseEntity.ok(storeService.searchNearest(keyword, lat, lng, demo));
     }
 
     /**

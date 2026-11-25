@@ -214,7 +214,7 @@ class TourMatchConsistencyTest {
                 storeRepository, verifier, new StoreCandidates(statusRepository, tagRepository));
 
         // 지도: 반경 5km(최대) 안에서 매칭된 가게
-        map.findVerifiedNearby(CENTER_LAT, CENTER_LNG, 5_000, null, false);
+        map.findVerifiedNearby(CENTER_LAT, CENTER_LNG, 5_000, null, false, MapStoreService.MAX_LIMIT);
         ArgumentCaptor<List<Store>> pins = ArgumentCaptor.captor();
         verify(storeService).toCards(pins.capture(), isNull(), eq(false));
         Map<UUID, Boolean> onMap = new HashMap<>();
