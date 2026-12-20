@@ -43,6 +43,29 @@ public class ReceiptTokenRepository {
         redisTemplate.delete(key(token));
     }
 
+    /**
+     * 토큰을 꺼내면서 지운다 (KAN-92). 동시에 두 요청이 와도 한쪽만 받는다.
+     * 리뷰 등록이 롤백되면 restore 로 되돌려 다시 인증하지 않아도 되게 한다.
+     */
+    public Optional<Taken> take(String token) {
+        Long ttlSeconds = redisTemplate.getExpire(key(token));
+        String value = redisTemplate.opsForValue().getAndDelete(key(token));
+        if (value == null) {
+            return Optional.empty();
+        }
+        Duration remaining = (ttlSeconds == null || ttlSeconds <= 0) ? TTL : Duration.ofSeconds(ttlSeconds);
+        return Optional.of(new Taken(value, remaining));
+    }
+
+    /** take 로 꺼낸 토큰을 남은 시간 그대로 되돌린다. 최소 1분은 남긴다. */
+    public void restore(String token, Taken taken) {
+        Duration ttl = taken.remaining().compareTo(Duration.ofMinutes(1)) < 0 ? Duration.ofMinutes(1) : taken.remaining();
+        redisTemplate.opsForValue().set(key(token), taken.value(), ttl);
+    }
+
+    public record Taken(String value, Duration remaining) {
+    }
+
     private String key(String token) {
         return KEY_PREFIX + token;
     }

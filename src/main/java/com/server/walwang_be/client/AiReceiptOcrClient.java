@@ -38,7 +38,8 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
     public OcrResult verify(MultipartFile receipt, UUID storeId, String storeName) {
         MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
         parts.add("receipt", toResource(receipt));
-        parts.add("store_id", storeId);
+        // UUID 객체를 그대로 넣으면 변환기를 못 찾거나 JSON 따옴표가 붙을 수 있다 (KAN-92). 문자열로 보낸다.
+        parts.add("store_id", storeId.toString());
         parts.add("store_name", storeName);
 
         try {

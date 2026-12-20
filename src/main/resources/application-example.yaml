@@ -6,6 +6,12 @@
 #   cp src/main/resources/application-example.yaml src/main/resources/application.yaml
 
 spring:
+  # 업로드 한도 (KAN-92). 지정하지 않으면 1MB 라 폰 사진이 413 으로 막힌다.
+  # 파일 하나 15MB(명세), 요청 전체는 리뷰 사진 + data 파트 여유를 둔다.
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
   application:
     name: walwang_BE
 

@@ -167,6 +167,9 @@ public class ReviewService {
             String base = "reviews/%s/%s".formatted(store.getStoreId(), UUID.randomUUID());
             photoUrl = storageClient.upload(base + "-original.jpg", processed.original(), MediaType.IMAGE_JPEG);
             thumbnailUrl = storageClient.upload(base + "-thumb.jpg", processed.thumbnail(), MediaType.IMAGE_JPEG);
+            // Storage 는 롤백되지 않는다. 뒤에서 실패하면 올린 파일을 지워 고아 파일을 남기지 않는다 (KAN-92).
+            List<String> uploaded = List.of(photoUrl, thumbnailUrl);
+            onRollback(() -> deleteFiles(uploaded));
         }
 
         User user = userRepository.getReferenceById(userId);
@@ -293,6 +296,21 @@ public class ReviewService {
         });
     }
 
+    /** 트랜잭션이 롤백됐을 때만 한다. 트랜잭션 밖(테스트)에서는 아무것도 하지 않는다. */
+    private void onRollback(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    action.run();
+                }
+            }
+        });
+    }
+
     /** 빈 자리는 넘긴다 — 사진 없는 리뷰나 폴백 도장이라 지울 파일이 없는 경우다. */
     private void deleteFiles(List<String> publicUrls) {
         for (String publicUrl : publicUrls) {
@@ -317,8 +335,12 @@ public class ReviewService {
         if (!issued.userId().equals(userId) || !issued.storeId().equals(request.storeId())) {
             throw new AccessDeniedException("영수증 인증 정보가 요청과 일치하지 않습니다.");
         }
-        // 영수증 한 장에 리뷰 하나. 재사용을 막으려고 즉시 없앤다.
-        receiptTokenRepository.delete(request.receiptToken());
+        // 영수증 한 장에 리뷰 하나. 꺼내면서 지워 동시에 온 두 번째 요청은 못 쓰게 하고,
+        // 리뷰 등록이 롤백되면 되돌린다 — 실패했는데 영수증을 다시 찍게 만들지 않는다 (KAN-92).
+        String token = request.receiptToken();
+        ReceiptTokenRepository.Taken taken = receiptTokenRepository.take(token)
+                .orElseThrow(() -> new AccessDeniedException("이미 사용한 영수증 인증입니다. 다시 인증해 주세요."));
+        onRollback(() -> receiptTokenRepository.restore(token, taken));
     }
 
     /**

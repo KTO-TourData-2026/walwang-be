@@ -4,12 +4,16 @@ import net.coobird.thumbnailator.Thumbnails;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Iterator;
 
 /**
  * 업로드 이미지를 원본용·썸네일용 2벌로 만든다.
@@ -33,11 +37,18 @@ public class ImageProcessor {
     static final int PROFILE_MAX_EDGE = 512;
     private static final double PROFILE_QUALITY = 0.85;
 
+    /**
+     * 받아 주는 해상도 상한 (KAN-94). 메모리를 정하는 것은 파일 용량이 아니라 해상도다 —
+     * 2MB JPEG 도 8000×6000 이면 풀었을 때 약 144MB 가 된다. 픽셀을 풀기 전에 헤더만 읽어 막는다.
+     */
+    static final int MAX_INPUT_EDGE = 8000;
+
     /** 원본과 썸네일 한 쌍. 항상 함께 만들어져 함께 저장된다. */
     public record ProcessedImage(byte[] original, byte[] thumbnail) {
     }
 
     public ProcessedImage process(MultipartFile file) {
+        requireAcceptableResolution(file);
         try {
             byte[] original = resize(file, ORIGINAL_MAX_EDGE, ORIGINAL_QUALITY);
             byte[] thumbnail = resize(file, THUMBNAIL_MAX_EDGE, THUMBNAIL_QUALITY);
@@ -54,6 +65,7 @@ public class ImageProcessor {
      * PNG 의 투명한 부분은 흰 배경 위에 얹는다. JPEG 에는 투명이 없어 그대로 바꾸면 검게 나온다.
      */
     public byte[] processProfile(MultipartFile file) {
+        requireAcceptableResolution(file);
         try (InputStream in = file.getInputStream();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             // 먼저 그대로 읽는다. 이때 Thumbnailator 가 EXIF 회전을 픽셀에 반영한다.
@@ -79,6 +91,30 @@ public class ImageProcessor {
                     .outputFormat("jpg")
                     .toOutputStream(out);
             return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("이미지를 읽을 수 없습니다.", e);
+        }
+    }
+
+    /** 헤더만 읽어 가로·세로를 본다. 긴 변이 MAX_INPUT_EDGE 를 넘으면 400. */
+    static void requireAcceptableResolution(MultipartFile file) {
+        try (InputStream in = file.getInputStream();
+             ImageInputStream iis = ImageIO.createImageInputStream(in)) {
+            Iterator<ImageReader> readers = iis == null ? null : ImageIO.getImageReaders(iis);
+            if (readers == null || !readers.hasNext()) {
+                throw new IllegalArgumentException("이미지를 읽을 수 없습니다.");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int longEdge = Math.max(reader.getWidth(0), reader.getHeight(0));
+                if (longEdge > MAX_INPUT_EDGE) {
+                    throw new IllegalArgumentException(
+                            "사진 해상도가 너무 큽니다. 긴 변 " + MAX_INPUT_EDGE + "px 이하로 올려 주세요.");
+                }
+            } finally {
+                reader.dispose();
+            }
         } catch (IOException e) {
             throw new IllegalArgumentException("이미지를 읽을 수 없습니다.", e);
         }
