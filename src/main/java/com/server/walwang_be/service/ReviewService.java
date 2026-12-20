@@ -18,6 +18,7 @@ import com.server.walwang_be.entity.StoreTag;
 import com.server.walwang_be.entity.StoreTagCount;
 import com.server.walwang_be.entity.User;
 import com.server.walwang_be.repo.PassportRepository;
+import com.server.walwang_be.repo.RequestRateLimiter;
 import com.server.walwang_be.repo.ReceiptTokenRepository;
 import com.server.walwang_be.repo.ReviewReportRepository;
 import com.server.walwang_be.repo.ReviewRepository;
@@ -72,6 +73,10 @@ public class ReviewService {
     private static final Set<String> ALLOWED_IMAGE_TYPES =
             Set.of(MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE);
 
+    /** 신규기능 정리 8장: 영수증 인증 1시간 20회, 리뷰 등록 1시간 10건 (사용자당). */
+    static final int RECEIPT_VERIFY_LIMIT = 20;
+    static final int REVIEW_CREATE_LIMIT = 10;
+
     private final ReviewRepository reviewRepository;
     private final ReviewReportRepository reviewReportRepository;
     private final StoreRepository storeRepository;
@@ -85,6 +90,7 @@ public class ReviewService {
     private final PassportService passportService;
     private final PassportRepository passportRepository;
     private final EmbeddingService embeddingService;
+    private final RequestRateLimiter rateLimiter;
 
     /**
      * 영수증 인증. 상호명이 맞으면 30분짜리 토큰을 내주고,
@@ -97,6 +103,10 @@ public class ReviewService {
     @Transactional(readOnly = true)
     public ReceiptVerifyResponse verifyReceipt(UUID userId, UUID storeId,
                                                MultipartFile receipt, boolean demo) {
+        // OCR 한 번이 AI 서버 비용이라 가게 조회보다 먼저 센다 (KAN-53, 신규기능 정리 8장).
+        if (!rateLimiter.tryAcquire("receipt-verify", userId.toString(), RECEIPT_VERIFY_LIMIT, Duration.ofHours(1))) {
+            throw new RateLimitExceededException("영수증 인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+        }
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
         validateReceiptFile(receipt);
@@ -129,6 +139,10 @@ public class ReviewService {
     @Transactional
     public ReviewCreateResponse create(UUID userId, ReviewCreateRequest request,
                                        MultipartFile photo, boolean demo) {
+        // 한도는 영수증 토큰을 쓰기 전에 본다 — 429 로 끊긴 요청이 토큰을 태우면 안 된다 (KAN-53).
+        if (!rateLimiter.tryAcquire("review-create", userId.toString(), REVIEW_CREATE_LIMIT, Duration.ofHours(1))) {
+            throw new RateLimitExceededException("리뷰를 너무 많이 쓰고 있습니다. 잠시 후 다시 시도해 주세요.");
+        }
         // 시연 모드는 영수증을 받지 않는다. 가보지 않은 가게에도 쓸 수 있다는 뜻이라
         // 아래에서 verified=false로 남겨 실제 데이터와 갈라 둔다.
         // 거절당한 방문도 영수증을 요구하지 않는다 — 결제를 못 했으니 낼 영수증이 없다.
