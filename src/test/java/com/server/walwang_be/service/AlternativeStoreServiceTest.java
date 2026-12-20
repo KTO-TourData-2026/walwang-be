@@ -122,7 +122,7 @@ class AlternativeStoreServiceTest {
         given(storeSizeStatusRepository.findByStore_StoreIdInAndDemo(any(), eq(false))).willReturn(statuses);
         given(storeTagCountRepository.findByStore_StoreIdInAndDemo(any(), eq(false))).willReturn(List.of());
 
-        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt(), anyBoolean()))
+        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(3, List.of(
                         tourItem("카페 오니온 성수", 310, 0),
                         tourItem("어니언 아지트", -205, 0),
@@ -153,7 +153,7 @@ class AlternativeStoreServiceTest {
 
     @Test
     void 공사_API가_실패하면_리뷰_근거만으로_고르고_정상_응답한다() {
-        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt(), anyBoolean()))
+        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt()))
                 .willThrow(new IllegalStateException("공사 API 503"));
 
         List<CourseStoreResponse> result = service.findAlternatives(base.getStoreId(), DogSize.SMALL_MEDIUM, false);
@@ -185,7 +185,7 @@ class AlternativeStoreServiceTest {
 
     @Test
     void 공사_지점이_반경_밖에만_있으면_매칭_없이_리뷰로만_고른다() {
-        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt(), anyBoolean()))
+        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(1, List.of(tourItem("카페 오니온 성수", 5_000, 0))));
 
         assertThat(service.findAlternatives(base.getStoreId(), DogSize.SMALL_MEDIUM, false))
