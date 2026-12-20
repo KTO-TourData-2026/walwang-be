@@ -61,7 +61,9 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
             if (response == null) {
                 throw new OcrUnreadableException("영수증에서 상호명을 읽지 못했습니다.");
             }
-            return new OcrResult(response.matchedName(), response.similarity());
+            ReceiptFields fields = new ReceiptFields(response.businessNumber(), response.transactedAt(),
+                    response.approvalNumber(), response.totalAmount());
+            return new OcrResult(response.matchedName(), response.similarity(), fields);
 
         } catch (OcrUnreadableException | OcrUnavailableException e) {
             throw e;
@@ -93,7 +95,12 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
      */
     private record Response(
             @JsonProperty("matched_name") String matchedName,
-            @JsonProperty("similarity") double similarity
+            @JsonProperty("similarity") double similarity,
+            // 영수증 지문 재료 (KAN-52). AI 가 아직 보내지 않으면 null 이다.
+            @JsonProperty("business_number") String businessNumber,
+            @JsonProperty("transacted_at") String transactedAt,
+            @JsonProperty("approval_number") String approvalNumber,
+            @JsonProperty("total_amount") String totalAmount
     ) {
     }
 }

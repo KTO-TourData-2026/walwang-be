@@ -24,7 +24,21 @@ public interface ReceiptOcrClient {
      * @param matchedName OCR이 읽어낸 상호명
      * @param similarity  0.0 ~ 1.0
      */
-    record OcrResult(String matchedName, double similarity) {
+    /**
+     * @param fields 영수증 지문용 4개 값 (KAN-52). AI 가 아직 주지 않으면 null 이고, 그때는 지문 검사를 건너뛴다
+     */
+    record OcrResult(String matchedName, double similarity, ReceiptFields fields) {
+
+        public OcrResult(String matchedName, double similarity) {
+            this(matchedName, similarity, null);
+        }
+    }
+
+    /**
+     * 영수증 지문 재료. 원문은 지문을 만드는 데만 쓰고 저장·로그하지 않는다.
+     * AI 규약(snake_case): business_number, transacted_at, approval_number, total_amount — 모두 선택.
+     */
+    record ReceiptFields(String businessNumber, String transactedAt, String approvalNumber, String totalAmount) {
     }
 
     /** 이미지는 받았지만 상호명을 못 읽은 경우. 사용자가 다시 찍으면 해결된다. */

@@ -12,6 +12,7 @@ import com.server.walwang_be.dto.StoreStatusSummary;
 import com.server.walwang_be.entity.BlindStatus;
 import com.server.walwang_be.entity.DogSize;
 import com.server.walwang_be.entity.Passport;
+import com.server.walwang_be.entity.ReceiptFingerprint;
 import com.server.walwang_be.entity.Review;
 import com.server.walwang_be.entity.Store;
 import com.server.walwang_be.entity.StoreSizeStatus;
@@ -20,6 +21,7 @@ import com.server.walwang_be.entity.StoreTagCount;
 import com.server.walwang_be.entity.User;
 import com.server.walwang_be.repo.PassportRepository;
 import com.server.walwang_be.repo.RequestRateLimiter;
+import com.server.walwang_be.repo.ReceiptFingerprintRepository;
 import com.server.walwang_be.repo.ReceiptTokenRepository;
 import com.server.walwang_be.repo.ReviewReportRepository;
 import com.server.walwang_be.repo.ReviewRepository;
@@ -95,6 +97,7 @@ public class ReviewService {
     private final EmbeddingService embeddingService;
     private final RequestRateLimiter rateLimiter;
     private final PlatformTransactionManager transactionManager;
+    private final ReceiptFingerprintRepository receiptFingerprintRepository;
 
     /**
      * 영수증 인증. 상호명이 맞으면 30분짜리 토큰을 내주고,
@@ -129,8 +132,18 @@ public class ReviewService {
         if (similarity < StoreNameMatcher.THRESHOLD) {
             return ReceiptVerifyResponse.mismatch(matchedName, similarity);
         }
+
+        // 같은 영수증 재사용 차단 (KAN-52). 지문(4개 값의 해시)이나 같은 사진이 이미 리뷰에 쓰였으면 막는다.
+        // OCR 이 4개 값을 아직 주지 않으면 지문은 없고 사진 해시만 본다.
+        String fingerprint = ReceiptFingerprints.of(ocr.fields()).orElse(null);
+        String imageHash = imageHash(receipt);
+        if ((fingerprint != null && receiptFingerprintRepository.existsById(fingerprint))
+                || (imageHash != null && receiptFingerprintRepository.existsByImageHash(imageHash))) {
+            return ReceiptVerifyResponse.alreadyUsed(matchedName, similarity);
+        }
+
         String token = UUID.randomUUID().toString();
-        receiptTokenRepository.save(token, userId, storeId);
+        receiptTokenRepository.save(token, userId, storeId, fingerprint, imageHash);
         return ReceiptVerifyResponse.verified(matchedName, similarity, token);
     }
 
@@ -159,10 +172,11 @@ public class ReviewService {
         // 아래에서 verified=false로 남겨 실제 데이터와 갈라 둔다.
         // 거절당한 방문도 영수증을 요구하지 않는다 — 결제를 못 했으니 낼 영수증이 없다.
         // 토큰을 들고 왔다면 재사용을 막으려고 그대로 소비한다.
-        Runnable restoreToken = () -> { };
+        ConsumedToken consumed = ConsumedToken.NONE;
         if (!demo && (request.dogAllowed() || hasReceiptToken(request))) {
-            restoreToken = consumeReceiptToken(userId, request);
+            consumed = consumeReceiptToken(userId, request);
         }
+        ReceiptTokenRepository.Issued receipt = consumed.issued();
 
         List<String> uploaded = new ArrayList<>();
         Store store;
@@ -192,12 +206,12 @@ public class ReviewService {
             String savedPhotoUrl = photoUrl;
             String savedThumbnailUrl = thumbnailUrl;
             saved = new TransactionTemplate(transactionManager).execute(status ->
-                    saveReview(userId, storeId, request, tags, savedPhotoUrl, savedThumbnailUrl, demo));
+                    saveReview(userId, storeId, request, tags, savedPhotoUrl, savedThumbnailUrl, demo, receipt));
         } catch (RuntimeException e) {
             // Storage 와 Redis 는 DB 와 함께 롤백되지 않는다. 고아 파일을 지우고, 실패했는데
             // 영수증을 다시 찍게 만들지 않도록 토큰을 되돌린다 (KAN-92).
             deleteFiles(uploaded);
-            restoreToken.run();
+            consumed.restore().run();
             throw e;
         }
 
@@ -223,7 +237,8 @@ public class ReviewService {
 
     /** create 2단계. TransactionTemplate 안에서만 부른다. */
     private SavedReview saveReview(UUID userId, UUID storeId, ReviewCreateRequest request, Set<StoreTag> tags,
-                                   String photoUrl, String thumbnailUrl, boolean demo) {
+                                   String photoUrl, String thumbnailUrl, boolean demo,
+                                   ReceiptTokenRepository.Issued receipt) {
         // 1단계에서 읽은 가게는 트랜잭션 밖 객체라 다시 읽는다. 재집계·여권이 이 트랜잭션의 가게를 써야 한다.
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
@@ -245,6 +260,18 @@ public class ReviewService {
                 .build());
 
         reviewRepository.flush();
+
+        // 영수증 지문은 리뷰를 등록하는 이 순간에 저장한다 (KAN-52). 같은 영수증으로 동시에 두 리뷰가 오면
+        // fingerprint PK 가 한쪽을 막는다(409) — 그쪽은 저장이 통째로 롤백된다.
+        if (receipt != null && receipt.fingerprint() != null) {
+            receiptFingerprintRepository.saveAndFlush(ReceiptFingerprint.builder()
+                    .fingerprint(receipt.fingerprint())
+                    .imageHash(receipt.imageHash())
+                    .store(store)
+                    .review(review)
+                    .build());
+        }
+
         // 시연 리뷰는 어느 축의 점수도 움직이지 않는다 — 인증되지 않은 리뷰라
         // 시연 쪽 집계에서도 빠진다. 시연 쪽 행은 목 리뷰로만 채워진다.
         if (review.isVerified()) {
@@ -346,8 +373,21 @@ public class ReviewService {
         return request.receiptToken() != null && !request.receiptToken().isBlank();
     }
 
-    /** @return 리뷰 저장이 실패했을 때 토큰을 되돌리는 동작 */
-    private Runnable consumeReceiptToken(UUID userId, ReviewCreateRequest request) {
+    /** 꺼낸 영수증 토큰. restore 는 리뷰 저장이 실패했을 때 토큰을 되돌린다. */
+    private record ConsumedToken(ReceiptTokenRepository.Issued issued, Runnable restore) {
+        static final ConsumedToken NONE = new ConsumedToken(null, () -> { });
+    }
+
+    /** 영수증 이미지 해시. 읽지 못하면 null — 사진 해시 검사만 건너뛴다. */
+    private static String imageHash(MultipartFile receipt) {
+        try {
+            return ReceiptFingerprints.imageHash(receipt.getBytes());
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
+    private ConsumedToken consumeReceiptToken(UUID userId, ReviewCreateRequest request) {
         // DTO에서 @NotBlank를 뺐으므로(시연 모드·거절 리뷰가 토큰 없이 온다) 여기서 막는다.
         // 400을 그대로 유지하려고 IllegalArgumentException을 쓴다.
         if (!hasReceiptToken(request)) {
@@ -365,7 +405,7 @@ public class ReviewService {
         String token = request.receiptToken();
         ReceiptTokenRepository.Taken taken = receiptTokenRepository.take(token)
                 .orElseThrow(() -> new AccessDeniedException("이미 사용한 영수증 인증입니다. 다시 인증해 주세요."));
-        return () -> receiptTokenRepository.restore(token, taken);
+        return new ConsumedToken(issued, () -> receiptTokenRepository.restore(token, taken));
     }
 
     /**
