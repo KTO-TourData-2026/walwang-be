@@ -48,7 +48,7 @@ public class UserProfileController {
             @AuthenticationPrincipal UUID me,
             @PathVariable UUID userId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+            @RequestParam(defaultValue = "10") @Min(1) @Max(50) int size) {
         return ResponseEntity.ok(profileService.getPassports(me, userId, page, size));
     }
 

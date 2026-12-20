@@ -194,20 +194,31 @@ class PassportSocialTest {
     @Test
     void 좋아요는_멱등이다() {
         given(likeRepository.existsById(new PassportLikeId(passportId, me))).willReturn(true);
-        given(likeRepository.countByPassport_PassportId(passportId)).willReturn(4L);
 
-        var result = comments.like(me, passportId);
+        comments.like(me, passportId);
 
-        assertThat(result.likeCount()).isEqualTo(4);
-        assertThat(result.liked()).isTrue();
         verify(likeRepository, never()).save(any(PassportLike.class));
     }
 
     @Test
-    void 누르지_않은_좋아요를_취소해도_200() {
-        var result = comments.unlike(me, passportId);
+    void 볼_수_없는_도장에는_좋아요를_누를_수_없다() {
+        given(owner.getProfileVisibility()).willReturn(ProfileVisibility.PRIVATE);
+        assertThatThrownBy(() -> comments.like(me, passportId)).isInstanceOf(AccessDeniedException.class);
+    }
 
-        assertThat(result.liked()).isFalse();
+    @Test
+    void 좋아요_취소는_공개_범위와_상관없이_항상_된다() {
+        given(owner.getProfileVisibility()).willReturn(ProfileVisibility.PRIVATE);
+        given(likeRepository.existsById(new PassportLikeId(passportId, me))).willReturn(true);
+
+        comments.unlike(me, passportId);
+
+        verify(likeRepository).deleteById(new PassportLikeId(passportId, me));
+    }
+
+    @Test
+    void 누르지_않은_좋아요를_취소해도_200() {
+        comments.unlike(me, passportId);
         verify(likeRepository, never()).deleteById(any());
     }
 

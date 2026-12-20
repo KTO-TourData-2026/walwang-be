@@ -297,7 +297,7 @@ public class CourseService {
                 null,
                 null,
                 request.dogSize(),
-                request.purposes() == null ? List.of() : request.purposes(),
+                List.of(),
                 request.duration(),
                 walk.distanceMeters(),
                 walk.durationMinutes(),

@@ -4,7 +4,6 @@ import com.server.walwang_be.dto.CommentCreateRequest;
 import com.server.walwang_be.dto.CommentCreateResponse;
 import com.server.walwang_be.dto.CommentItemResponse;
 import com.server.walwang_be.dto.CommentReportRequest;
-import com.server.walwang_be.dto.LikeResponse;
 import com.server.walwang_be.dto.SliceResponse;
 import com.server.walwang_be.service.PassportCommentService;
 import jakarta.validation.Valid;
@@ -73,15 +72,17 @@ public class PassportCommentController {
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
-    /** 좋아요. 멱등. */
+    /** 좋아요. 멱등. 200 / 403 / 404 */
     @PostMapping("/passports/{passportId}/likes")
-    public ResponseEntity<LikeResponse> like(@AuthenticationPrincipal UUID me, @PathVariable UUID passportId) {
-        return ResponseEntity.ok(commentService.like(me, passportId));
+    public ResponseEntity<Void> like(@AuthenticationPrincipal UUID me, @PathVariable UUID passportId) {
+        commentService.like(me, passportId);
+        return ResponseEntity.ok().build();
     }
 
-    /** 좋아요 취소. 멱등. */
+    /** 좋아요 취소. 멱등. 200 */
     @DeleteMapping("/passports/{passportId}/likes")
-    public ResponseEntity<LikeResponse> unlike(@AuthenticationPrincipal UUID me, @PathVariable UUID passportId) {
-        return ResponseEntity.ok(commentService.unlike(me, passportId));
+    public ResponseEntity<Void> unlike(@AuthenticationPrincipal UUID me, @PathVariable UUID passportId) {
+        commentService.unlike(me, passportId);
+        return ResponseEntity.ok().build();
     }
 }

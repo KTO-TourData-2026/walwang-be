@@ -435,7 +435,7 @@ class CourseLegsTest {
 
     private com.server.walwang_be.dto.CourseComposeRequest composeRequest(UUID startStoreId, UUID... storeIds) {
         return new com.server.walwang_be.dto.CourseComposeRequest(
-                DogSize.SMALL_MEDIUM, CourseDuration.HALF_DAY, List.of(CoursePurpose.CAFE),
+                DogSize.SMALL_MEDIUM, CourseDuration.HALF_DAY,
                 startStoreId, null, null, List.of(storeIds));
     }
 

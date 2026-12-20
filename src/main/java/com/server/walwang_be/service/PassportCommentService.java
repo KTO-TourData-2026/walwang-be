@@ -2,7 +2,6 @@ package com.server.walwang_be.service;
 
 import com.server.walwang_be.dto.CommentCreateResponse;
 import com.server.walwang_be.dto.CommentItemResponse;
-import com.server.walwang_be.dto.LikeResponse;
 import com.server.walwang_be.dto.SliceResponse;
 import com.server.walwang_be.entity.BlindStatus;
 import com.server.walwang_be.entity.CommentReport;
@@ -30,7 +29,7 @@ import java.util.UUID;
  *
  * 그 도장을 볼 수 있는 사람만 읽고 쓴다(PassportAccessService). 댓글은 작성자와 도장 주인이 지울 수 있다.
  * 신고는 자동 블라인드 없이 관리자 콘솔에서 처리한다(KAN-47).
- * 좋아요는 멱등이고, 응답에는 개수와 내가 눌렀는지만 담는다.
+ * 좋아요는 멱등이다. 개수와 내가 눌렀는지는 여권 조회 응답(likeCount·liked)에 실린다.
  */
 @Service
 @RequiredArgsConstructor
@@ -116,28 +115,26 @@ public class PassportCommentService {
 
     /** POST /passports/{id}/likes. 멱등. 403 / 404 */
     @Transactional
-    public LikeResponse like(UUID viewerId, UUID passportId) {
+    public void like(UUID viewerId, UUID passportId) {
         Passport passport = access.requireViewablePassport(viewerId, passportId);
         if (!likeRepository.existsById(new PassportLikeId(passportId, viewerId))) {
             likeRepository.save(PassportLike.builder()
                     .passport(passport)
                     .user(userRepository.getReferenceById(viewerId))
                     .build());
-            likeRepository.flush();
         }
-        return new LikeResponse(likeRepository.countByPassport_PassportId(passportId), true);
     }
 
-    /** DELETE /passports/{id}/likes. 멱등. 누르지 않았어도 200. */
+    /**
+     * DELETE /passports/{id}/likes. 멱등, 항상 200 (명세).
+     * 공개 범위를 확인하지 않는다 — 나중에 비공개로 바뀐 도장에 남은 내 좋아요도 지울 수 있어야 한다.
+     */
     @Transactional
-    public LikeResponse unlike(UUID viewerId, UUID passportId) {
-        access.requireViewablePassport(viewerId, passportId);
+    public void unlike(UUID viewerId, UUID passportId) {
         PassportLikeId id = new PassportLikeId(passportId, viewerId);
         if (likeRepository.existsById(id)) {
             likeRepository.deleteById(id);
-            likeRepository.flush();
         }
-        return new LikeResponse(likeRepository.countByPassport_PassportId(passportId), false);
     }
 
     private PassportComment findComment(UUID commentId) {
