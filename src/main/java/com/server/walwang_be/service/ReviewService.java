@@ -10,6 +10,7 @@ import com.server.walwang_be.dto.ReviewCreateResponse;
 import com.server.walwang_be.dto.SizeStatusResponse;
 import com.server.walwang_be.dto.StoreStatusSummary;
 import com.server.walwang_be.entity.BlindStatus;
+import com.server.walwang_be.entity.DogSize;
 import com.server.walwang_be.entity.Passport;
 import com.server.walwang_be.entity.Review;
 import com.server.walwang_be.entity.Store;
@@ -439,8 +440,7 @@ public class ReviewService {
                 store.getStoreId(), demo, BlindStatus.NORMAL);
         Instant now = Instant.now();
 
-        for (StoreSizeStatus status
-                : storeSizeStatusRepository.findByStore_StoreIdAndDemo(store.getStoreId(), demo)) {
+        for (StoreSizeStatus status : sizeStatusRows(store.getStoreId(), demo)) {
             double possibleScore = 0;
             double impossibleScore = 0;
             int possibleCount = 0;
@@ -509,12 +509,29 @@ public class ReviewService {
         return Math.max(MIN_WEIGHT, Math.pow(0.5, days / HALF_LIFE_DAYS));
     }
 
+    /**
+     * 가게의 크기별 행. 없는 크기는 0 으로 만들고 다시 읽는다 (KAN-83).
+     * 새로 적재한 가게는 행이 없어, 예전에는 첫 리뷰가 들어와도 재집계가 고칠 행이 없어 계속 UNKNOWN 이었다.
+     */
+    private List<StoreSizeStatus> sizeStatusRows(UUID storeId, boolean demo) {
+        List<StoreSizeStatus> rows = storeSizeStatusRepository.findByStore_StoreIdAndDemo(storeId, demo);
+        if (rows.size() >= DogSize.values().length) {
+            return rows;
+        }
+        java.util.Set<DogSize> present = rows.stream().map(StoreSizeStatus::getSize)
+                .collect(java.util.stream.Collectors.toCollection(() -> EnumSet.noneOf(DogSize.class)));
+        for (DogSize size : DogSize.values()) {
+            if (!present.contains(size)) {
+                storeSizeStatusRepository.insertIfAbsent(storeId, size.name(), demo);
+            }
+        }
+        return storeSizeStatusRepository.findByStore_StoreIdAndDemo(storeId, demo);
+    }
+
     private StoreStatusSummary summarize(Store store, boolean demo) {
-        List<SizeStatusResponse> sizeStatus =
-                storeSizeStatusRepository.findByStore_StoreIdAndDemo(store.getStoreId(), demo).stream()
-                        .sorted(Comparator.comparing(StoreSizeStatus::getSize))
-                        .map(SizeStatusResponse::from)
-                        .toList();
+        // 시연 리뷰처럼 재집계를 타지 않아 행이 없는 축도 있다. 빈 배열 대신 UNKNOWN 으로 채운다 (KAN-83).
+        List<SizeStatusResponse> sizeStatus = SizeStatusResponse.fill(
+                storeSizeStatusRepository.findByStore_StoreIdAndDemo(store.getStoreId(), demo), null);
         return new StoreStatusSummary(store.getStoreId(), sizeStatus);
     }
 

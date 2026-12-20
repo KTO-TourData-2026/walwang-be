@@ -252,12 +252,11 @@ public class StoreService {
                 .toList();
     }
 
-    /** size가 주어지면 그 크기만, null이면 전체를 크기 순서대로 내보낸다. */
+    /**
+     * size가 주어지면 그 크기만, null이면 전체를 크기 순서대로 내보낸다.
+     * 행이 없는 크기(새로 적재한 가게)는 UNKNOWN 으로 채운다 (KAN-83).
+     */
     private List<SizeStatusResponse> toSizeStatus(List<StoreSizeStatus> statuses, DogSize size) {
-        return statuses.stream()
-                .filter(status -> size == null || status.getSize() == size)
-                .sorted(Comparator.comparing(StoreSizeStatus::getSize))
-                .map(SizeStatusResponse::from)
-                .toList();
+        return SizeStatusResponse.fill(statuses, size);
     }
 }
