@@ -30,7 +30,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
@@ -91,6 +93,7 @@ public class ReviewService {
     private final PassportRepository passportRepository;
     private final EmbeddingService embeddingService;
     private final RequestRateLimiter rateLimiter;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 영수증 인증. 상호명이 맞으면 30분짜리 토큰을 내주고,
@@ -100,7 +103,8 @@ public class ReviewService {
      * @param demo 대조는 언제나 실제 상호로 한다 — 영수증에 찍힌 건 실명이라
      *             가명으로 맞춰보면 무엇도 통과하지 못한다. 가명은 응답에만 쓴다.
      */
-    @Transactional(readOnly = true)
+    // 트랜잭션을 걸지 않는다 (KAN-75). OCR 은 최대 20초라 그동안 DB 커넥션을 쥐고 있으면 풀이 바닥난다.
+    // 가게 조회는 레포지토리 호출 한 번이라 그 자리에서 짧게 끝난다.
     public ReceiptVerifyResponse verifyReceipt(UUID userId, UUID storeId,
                                                MultipartFile receipt, boolean demo) {
         // OCR 한 번이 AI 서버 비용이라 가게 조회보다 먼저 센다 (KAN-53, 신규기능 정리 8장).
@@ -136,7 +140,14 @@ public class ReviewService {
      *             verified=false로 남아 남에게 보이지 않고, 집계·임베딩도 건드리지 않는다.
      *             도장은 정상적으로 찍힌다(여권도 is_demo=true로 생긴다).
      */
-    @Transactional
+    /*
+     * 트랜잭션을 메서드 전체에 걸지 않는다 (KAN-75). 사진 처리·Storage 업로드·도장(AI 최대 8초)이
+     * 트랜잭션 안에 있으면 그동안 DB 커넥션이 묶여 풀이 바닥난다. 세 단계로 나눈다.
+     *   1. 준비(트랜잭션 밖): 요청 제한, 영수증 토큰, 가게 확인, 사진 처리·업로드
+     *   2. 저장(짧은 트랜잭션): 리뷰·여권 저장, 점수 재집계
+     *   3. 도장(트랜잭션 밖): 커밋 뒤에 만들고 응답에 확정값을 싣는다
+     * 2가 실패하면 1에서 올린 파일을 지우고 영수증 토큰을 되돌린다.
+     */
     public ReviewCreateResponse create(UUID userId, ReviewCreateRequest request,
                                        MultipartFile photo, boolean demo) {
         // 한도는 영수증 토큰을 쓰기 전에 본다 — 429 로 끊긴 요청이 토큰을 태우면 안 된다 (KAN-53).
@@ -147,31 +158,74 @@ public class ReviewService {
         // 아래에서 verified=false로 남겨 실제 데이터와 갈라 둔다.
         // 거절당한 방문도 영수증을 요구하지 않는다 — 결제를 못 했으니 낼 영수증이 없다.
         // 토큰을 들고 왔다면 재사용을 막으려고 그대로 소비한다.
+        Runnable restoreToken = () -> { };
         if (!demo && (request.dogAllowed() || hasReceiptToken(request))) {
-            consumeReceiptToken(userId, request);
+            restoreToken = consumeReceiptToken(userId, request);
         }
 
-        Store store = storeRepository.findById(request.storeId())
+        List<String> uploaded = new ArrayList<>();
+        Store store;
+        SavedReview saved;
+        try {
+            // ── 1. 준비 ──
+            store = storeRepository.findById(request.storeId())
+                    .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
+            Set<StoreTag> tags = toTags(request.tags());
+
+            // 사진은 선택이다. 거절당한 리뷰는 남길 사진이 없다.
+            String photoUrl = null;
+            String thumbnailUrl = null;
+            if (photo != null && !photo.isEmpty()) {
+                validateImageFile(photo);
+                ImageProcessor.ProcessedImage processed = imageProcessor.process(photo);
+                // storeId는 UUID다. %d로 찍으면 IllegalFormatConversionException이 난다.
+                String base = "reviews/%s/%s".formatted(store.getStoreId(), UUID.randomUUID());
+                photoUrl = storageClient.upload(base + "-original.jpg", processed.original(), MediaType.IMAGE_JPEG);
+                uploaded.add(photoUrl);
+                thumbnailUrl = storageClient.upload(base + "-thumb.jpg", processed.thumbnail(), MediaType.IMAGE_JPEG);
+                uploaded.add(thumbnailUrl);
+            }
+
+            // ── 2. 저장 ──
+            UUID storeId = store.getStoreId();
+            String savedPhotoUrl = photoUrl;
+            String savedThumbnailUrl = thumbnailUrl;
+            saved = new TransactionTemplate(transactionManager).execute(status ->
+                    saveReview(userId, storeId, request, tags, savedPhotoUrl, savedThumbnailUrl, demo));
+        } catch (RuntimeException e) {
+            // Storage 와 Redis 는 DB 와 함께 롤백되지 않는다. 고아 파일을 지우고, 실패했는데
+            // 영수증을 다시 찍게 만들지 않도록 토큰을 되돌린다 (KAN-92).
+            deleteFiles(uploaded);
+            restoreToken.run();
+            throw e;
+        }
+
+        // ── 3. 도장 ──
+        // 프론트가 캐싱 때문에 등록 응답에서 최종 stampUrl을 받아야 해서 여기서 기다린다.
+        // ai.stamp-timeout(기본 8초)에서 끊기고, 못 받으면 FALLBACK으로 확정된다.
+        // 예외는 올라오지 않는다 — AI가 죽어도 리뷰 등록은 성공해야 한다. 리뷰는 이미 커밋됐다.
+        StampGenerator.StampResult stamp = saved.passportId() == null
+                ? null
+                : passportService.generateStampNow(saved.passportId());
+
+        return new ReviewCreateResponse(
+                saved.reviewId(),
+                saved.passportId(),
+                // 확정된 최종 주소가 그대로 나간다. 도장을 찍지 않은 리뷰(동반 불가)는
+                // 화면이 비지 않도록 기본 발도장 자리만 채워 보낸다.
+                stamp == null ? PawStampClient.DEFAULT_STAMP_URL : stamp.stampUrl(),
+                stamp == null ? null : stamp.status(),
+                // 방금 쓴 리뷰가 속한 축의 상태를 돌려준다. 다른 축을 보여주면
+                // 화면이 방금 한 일과 무관한 등급을 그린다.
+                summarize(store, demo));
+    }
+
+    /** create 2단계. TransactionTemplate 안에서만 부른다. */
+    private SavedReview saveReview(UUID userId, UUID storeId, ReviewCreateRequest request, Set<StoreTag> tags,
+                                   String photoUrl, String thumbnailUrl, boolean demo) {
+        // 1단계에서 읽은 가게는 트랜잭션 밖 객체라 다시 읽는다. 재집계·여권이 이 트랜잭션의 가게를 써야 한다.
+        Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
-
-        Set<StoreTag> tags = toTags(request.tags());
-
-        // 사진은 선택이다. 거절당한 리뷰는 남길 사진이 없다.
-        String photoUrl = null;
-        String thumbnailUrl = null;
-        if (photo != null && !photo.isEmpty()) {
-            validateImageFile(photo);
-            ImageProcessor.ProcessedImage processed = imageProcessor.process(photo);
-            // storeId는 UUID다. %d로 찍으면 IllegalFormatConversionException이 나고,
-            // 트랜잭션 안이라 리뷰까지 통째로 롤백된다.
-            String base = "reviews/%s/%s".formatted(store.getStoreId(), UUID.randomUUID());
-            photoUrl = storageClient.upload(base + "-original.jpg", processed.original(), MediaType.IMAGE_JPEG);
-            thumbnailUrl = storageClient.upload(base + "-thumb.jpg", processed.thumbnail(), MediaType.IMAGE_JPEG);
-            // Storage 는 롤백되지 않는다. 뒤에서 실패하면 올린 파일을 지워 고아 파일을 남기지 않는다 (KAN-92).
-            List<String> uploaded = List.of(photoUrl, thumbnailUrl);
-            onRollback(() -> deleteFiles(uploaded));
-        }
-
         User user = userRepository.getReferenceById(userId);
         Review review = reviewRepository.save(Review.builder()
                 .user(user)
@@ -197,38 +251,22 @@ public class ReviewService {
         }
 
         // 도장은 동반 가능했던 방문에만 찍는다 — 거절당한 기록은 여권에 남기지 않는다.
-        // 시연 리뷰에도 그대로 찍는다. 도장 생성이 시연에서 보여줄 것 중 하나이고,
-        // 여권은 리뷰의 is_demo를 물려받아 시연 쪽에만 남는다.
+        // 시연 리뷰에도 그대로 찍는다. 여권은 리뷰의 is_demo를 물려받아 시연 쪽에만 남는다.
         Passport passport = request.dogAllowed()
                 ? passportService.createFor(user, store, review)
                 : null;
-
-        // 세그멘테이션을 여기서 기다린다. 프론트가 캐싱 때문에 등록 응답에서
-        // 최종 stampUrl을 받아야 해서, 커밋 뒤 비동기로 채우던 걸 안으로 들였다.
-        // ai.stamp-timeout(기본 8초)에서 끊기고, 못 받으면 FALLBACK으로 확정된다.
-        // 예외는 올라오지 않는다 — AI가 죽어도 리뷰 등록은 성공해야 한다.
-        StampGenerator.StampResult stamp = passport == null
-                ? null
-                : passportService.generateStampNow(passport.getPassportId());
 
         // 리뷰가 하나 붙으면 그 가게의 설명이 달라진다. AI가 벡터를 다시 계산하도록
         // 알려만 둔다 — 실패해도 리뷰 등록은 그대로 성공이다.
         // 시연 리뷰는 부르지 않는다. 임베딩은 실제 리뷰로 만든 것이라
         // 시연 중에 쓴 문장이 섞이면 그 표현으로 가게가 검색된다.
         if (review.isVerified()) {
-            afterCommit(() -> embeddingService.refreshAsync(store.getStoreId()));
+            afterCommit(() -> embeddingService.refreshAsync(storeId));
         }
+        return new SavedReview(review.getReviewId(), passport == null ? null : passport.getPassportId());
+    }
 
-        return new ReviewCreateResponse(
-                review.getReviewId(),
-                passport == null ? null : passport.getPassportId(),
-                // 확정된 최종 주소가 그대로 나간다. 도장을 찍지 않은 리뷰(동반 불가)는
-                // 화면이 비지 않도록 기본 발도장 자리만 채워 보낸다.
-                stamp == null ? PawStampClient.DEFAULT_STAMP_URL : stamp.stampUrl(),
-                stamp == null ? null : stamp.status(),
-                // 방금 쓴 리뷰가 속한 축의 상태를 돌려준다. 다른 축을 보여주면
-                // 화면이 방금 한 일과 무관한 등급을 그린다.
-                summarize(store, demo));
+    private record SavedReview(UUID reviewId, UUID passportId) {
     }
 
     /** 내 리뷰 삭제. 남의 리뷰는 존재를 알려주지 않고 403으로 끊는다. */
@@ -296,21 +334,6 @@ public class ReviewService {
         });
     }
 
-    /** 트랜잭션이 롤백됐을 때만 한다. 트랜잭션 밖(테스트)에서는 아무것도 하지 않는다. */
-    private void onRollback(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    action.run();
-                }
-            }
-        });
-    }
-
     /** 빈 자리는 넘긴다 — 사진 없는 리뷰나 폴백 도장이라 지울 파일이 없는 경우다. */
     private void deleteFiles(List<String> publicUrls) {
         for (String publicUrl : publicUrls) {
@@ -322,7 +345,8 @@ public class ReviewService {
         return request.receiptToken() != null && !request.receiptToken().isBlank();
     }
 
-    private void consumeReceiptToken(UUID userId, ReviewCreateRequest request) {
+    /** @return 리뷰 저장이 실패했을 때 토큰을 되돌리는 동작 */
+    private Runnable consumeReceiptToken(UUID userId, ReviewCreateRequest request) {
         // DTO에서 @NotBlank를 뺐으므로(시연 모드·거절 리뷰가 토큰 없이 온다) 여기서 막는다.
         // 400을 그대로 유지하려고 IllegalArgumentException을 쓴다.
         if (!hasReceiptToken(request)) {
@@ -340,7 +364,7 @@ public class ReviewService {
         String token = request.receiptToken();
         ReceiptTokenRepository.Taken taken = receiptTokenRepository.take(token)
                 .orElseThrow(() -> new AccessDeniedException("이미 사용한 영수증 인증입니다. 다시 인증해 주세요."));
-        onRollback(() -> receiptTokenRepository.restore(token, taken));
+        return () -> receiptTokenRepository.restore(token, taken);
     }
 
     /**

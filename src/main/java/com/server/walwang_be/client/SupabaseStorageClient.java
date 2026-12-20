@@ -18,12 +18,18 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class SupabaseStorageClient {
 
+    static final java.time.Duration UPLOAD_TIMEOUT = java.time.Duration.ofSeconds(15);
+
     private final SupabaseProperties properties;
     private final RestClient restClient;
 
     public SupabaseStorageClient(SupabaseProperties properties) {
         this.properties = properties;
-        this.restClient = RestClient.create();
+        // 예전에는 타임아웃이 없어 저장소가 멈추면 요청이 끝없이 기다렸다 (KAN-75).
+        // 사진은 1600px JPEG 라 수백 KB 다. 15초면 느린 망에서도 충분하다.
+        this.restClient = RestClient.builder()
+                .requestFactory(HttpTimeouts.factory(UPLOAD_TIMEOUT))
+                .build();
     }
 
     /**

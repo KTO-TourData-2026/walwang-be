@@ -68,6 +68,8 @@ class CourseLegsTest {
     @Mock private TourVerifier tourVerifier;
     @Mock private StoreCandidates storeCandidates;
     @Mock private EmbeddingService embeddingService;
+    /** findOne 의 읽기 트랜잭션(TransactionTemplate)용. 목이라 실제 트랜잭션은 없다. */
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks private CourseService courseService;
 

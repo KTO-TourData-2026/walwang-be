@@ -65,9 +65,7 @@ public class ResendEmailSender implements EmailSender {
         this.objectMapper = objectMapper;
 
         long timeoutMillis = properties.timeoutOrDefault().toMillis();
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) timeoutMillis);
-        factory.setReadTimeout((int) timeoutMillis);
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(java.time.Duration.ofMillis(timeoutMillis));
         this.restClient = RestClient.builder().requestFactory(factory).build();
 
         // 값이 비면 빈칸으로 넘기지 않고 예외를 낸다(jmustache 기본값) — 코드 없는 메일이 나가는 것보다 낫다.

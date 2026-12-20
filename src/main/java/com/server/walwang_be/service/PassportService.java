@@ -119,14 +119,9 @@ public class PassportService {
     }
 
     /**
-     * 실제 도장 생성. 부르는 쪽의 트랜잭션 안에서 그대로 돈다.
-     *
-     * 다른 빈(StampGenerator)을 거쳐야 @Transactional이 걸린다. 같은 빈에서 부르면
-     * 프록시를 지나지 않아 상태 변경이 저장되지 않는다.
-     *
-     * try/catch로 감싸지 않는다 — 감싸도 소용이 없기 때문이다. 참여 중인 트랜잭션이
-     * rollback-only로 찍히면 여기서 잡아도 커밋이 터진다. 그래서 예외를 삼키는 책임은
-     * StampGenerator.generate 안쪽에 있고, 이 메서드는 예외를 보지 않는다.
+     * 실제 도장 생성. 트랜잭션 밖에서 부른다 (KAN-75) — StampGenerator 가 짧은 트랜잭션 두 번 사이에
+     * 외부 호출(AI·Storage)을 둔다. 리뷰 등록은 커밋한 뒤에 부르고, 재시도 스케줄러도 트랜잭션 없이 부른다.
+     * 예외는 StampGenerator 안에서 삼킨다.
      */
     public StampGenerator.StampResult generateStampNow(UUID passportId) {
         return stampGenerator.generate(passportId);

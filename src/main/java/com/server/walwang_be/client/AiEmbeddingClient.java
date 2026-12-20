@@ -33,9 +33,7 @@ public class AiEmbeddingClient implements EmbeddingClient {
     }
 
     private RestClient build(String baseUrl, Duration timeout) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) timeout.toMillis());
-        factory.setReadTimeout((int) timeout.toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(timeout);
 
         return RestClient.builder()
                 .baseUrl(baseUrl)

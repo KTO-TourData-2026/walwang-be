@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -115,6 +116,9 @@ public class StoreService {
      * 썸네일만 demo 축을 가리지 않는다 — 리뷰 목록과 같은 쿼리를 써서 시연 리뷰 사진도 섞인다.
      * 태그·크기별 상태·가명은 여전히 demo가 정한 쪽이다.
      */
+    // 트랜잭션 밖에서 돈다 (KAN-75). 공사 API(지역마다 최대 3초 × 쪽수)를 기다리는 동안 DB 커넥션을 쥐지 않는다.
+    // DB 읽기는 레포지토리·다른 서비스 호출마다 짧게 끝난다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StoreDetailResponse findDetail(UUID storeId, boolean demo, UUID viewerId) {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));

@@ -37,9 +37,7 @@ public class KakaoRestClient implements KakaoClient {
         this.objectMapper = objectMapper;
         this.properties = properties;
 
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) properties.timeoutOrDefault().toMillis());
-        factory.setReadTimeout((int) properties.timeoutOrDefault().toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(properties.timeoutOrDefault());
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrlOrDefault())

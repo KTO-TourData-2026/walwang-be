@@ -66,6 +66,7 @@ class CourseServiceRankingTest {
     @Mock private TourVerifier tourVerifier;
     @Mock private StoreCandidates storeCandidates;
     @Mock private EmbeddingService embeddingService;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks private CourseService courseService;
 

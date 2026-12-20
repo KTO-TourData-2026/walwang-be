@@ -26,7 +26,10 @@ import com.server.walwang_be.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -67,6 +70,7 @@ public class CourseService {
     private final TourVerifier tourVerifier;
     private final StoreCandidates storeCandidates;
     private final EmbeddingService embeddingService;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 코스 추천.
@@ -181,48 +185,62 @@ public class CourseService {
     /**
      * 저장된 코스 조회. 남의 코스는 존재를 알려주지 않고 403으로 끊는다.
      *
-     * purposes를 지연 로딩으로 돌렸으므로 세션이 이 메서드 끝까지 살아 있어야 한다 —
-     * open-in-view 설정에 기대면 그 설정을 끄는 날 이 자리가 깨진다.
+     * DB 읽기와 외부 호출을 나눈다 (KAN-75). 코스·가게·상태는 짧은 읽기 트랜잭션에서 다 꺼내 두고,
+     * 티맵(구간마다 최대 수 초)과 공사 API(주변 관광지)는 트랜잭션이 끝난 뒤에 부른다.
+     * purposes·stores 는 지연 로딩이라 읽기 트랜잭션 안에서 꺼내야 한다 — open-in-view 에 기대지 않는다.
      */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CourseResponse findOne(UUID userId, UUID courseId, boolean demo) {
-        SavedCourse course = loadOwnedCourse(userId, courseId);
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        LoadedCourse loaded = readOnly.execute(status -> {
+            SavedCourse course = loadOwnedCourse(userId, courseId);
 
-        // 지금 모드에 속하지 않는 코스는 내 것이어도 404로 끊는다 — 목록에 없는 코스를
-        // 상세로는 열 수 있으면 모드를 나눈 의미가 없다. 여권 상세와 같은 규칙이다.
-        // 소유자 확인이 먼저라 남의 코스가 모드에 따라 404와 403을 오가지는 않는다.
-        if (course.isDemo() != demo) {
-            throw new NoSuchElementException("존재하지 않는 코스입니다.");
-        }
+            // 지금 모드에 속하지 않는 코스는 내 것이어도 404로 끊는다 — 목록에 없는 코스를
+            // 상세로는 열 수 있으면 모드를 나눈 의미가 없다. 여권 상세와 같은 규칙이다.
+            // 소유자 확인이 먼저라 남의 코스가 모드에 따라 404와 403을 오가지는 않는다.
+            if (course.isDemo() != demo) {
+                throw new NoSuchElementException("존재하지 않는 코스입니다.");
+            }
 
-        List<Store> stores = course.getStores().stream()
-                .map(SavedCourseStore::getStore)
-                .toList();
-        Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, course.getDogSize(), demo);
+            List<Store> stores = course.getStores().stream()
+                    .map(SavedCourseStore::getStore)
+                    .toList();
+            Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, course.getDogSize(), demo);
+            // 가게가 하나도 남지 않은 코스는 출발점도 없다. walk·withStart가 빈 목록에서 먼저 돌아가
+            // start를 읽지 않는다.
+            Point start = stores.isEmpty() ? null : startOf(course, stores);
+            return new LoadedCourse(course.getCourseId(), course.getTitle(), course.getDogSize(),
+                    List.copyOf(course.getPurposes()), course.getDuration(), course.getDescription(),
+                    stores, start,
+                    storeCandidates.toResponses(stores, statusByStore, storeCandidates.tags(stores, demo), demo));
+        });
 
         // 경로·거리·시간은 저장하지 않으므로 조회할 때마다 다시 얻는다.
         // 추천과 같은 출발점에서 같은 지점들을 이어야 같은 코스가 된다.
-        // 가게가 하나도 남지 않은 코스는 출발점도 없다. walk·withStart가 빈 목록에서 먼저 돌아가
-        // start를 읽지 않는다.
-        Point start = stores.isEmpty() ? null : startOf(course, stores);
-        Walk walk = walk(stores, start);
+        Walk walk = walk(loaded.stores(), loaded.start());
 
         return new CourseResponse(
-                course.getCourseId(),
-                course.getTitle(),
-                course.getDogSize(),
-                List.copyOf(course.getPurposes()),
-                course.getDuration(),
+                loaded.id(),
+                loaded.title(),
+                loaded.dogSize(),
+                loaded.purposes(),
+                loaded.duration(),
                 walk.distanceMeters(),
                 walk.durationMinutes(),
                 walk.path(),
                 walk.legs(),
-                course.getDescription(),
+                loaded.description(),
                 // 저장된 코스는 이미 확정된 결과라 완화 여부를 따지지 않는다.
                 false,
-                withStart(start, storeCandidates.toResponses(
-                        stores, statusByStore, storeCandidates.tags(stores, demo), demo)),
-                nearbyPlaceFinder.around(stores));
+                withStart(loaded.start(), loaded.storeResponses()),
+                nearbyPlaceFinder.around(loaded.stores()));
+    }
+
+    /** findOne 이 읽기 트랜잭션에서 꺼내 오는 값. 엔티티 연관은 이 안에서 다 풀어 둔다. */
+    private record LoadedCourse(UUID id, String title, DogSize dogSize, List<CoursePurpose> purposes,
+                                CourseDuration duration, String description, List<Store> stores, Point start,
+                                List<CourseStoreResponse> storeResponses) {
     }
 
     /**
@@ -265,7 +283,8 @@ public class CourseService {
      * POST /courses/compose (KAN-49). 이용자가 고른 가게들로 경로·거리만 다시 계산한다. 순서는 그대로 둔다.
      * 저장하지 않으므로 좌표도 남지 않는다.
      */
-    @Transactional(readOnly = true)
+    // 트랜잭션 밖 (KAN-75). 가게·상태 읽기는 레포지토리 호출마다 짧게 끝나고, 티맵·공사 API 는 그 뒤에 부른다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CourseResponse compose(CourseComposeRequest request, boolean demo) {
         List<UUID> storeIds = request.storeIds().stream()
                 .filter(id -> id != null && !CourseStoreResponse.START_POINT_ID.equals(id))

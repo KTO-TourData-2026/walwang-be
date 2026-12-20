@@ -60,9 +60,7 @@ public class TmapClient {
         this.objectMapper = objectMapper;
         this.executor = executor;
 
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) properties.timeoutOrDefault().toMillis());
-        factory.setReadTimeout((int) properties.timeoutOrDefault().toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(properties.timeoutOrDefault());
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrlOrDefault())

@@ -117,7 +117,8 @@ class CourseRecommendWithMockAiTest {
                 nearbyPlaceFinder,
                 tourVerifier,
                 storeCandidates,
-                embeddingService);
+                embeddingService,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     @AfterEach

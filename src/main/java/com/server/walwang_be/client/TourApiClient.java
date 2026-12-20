@@ -50,9 +50,7 @@ public class TourApiClient {
     }
 
     private RestClient build(long timeoutMillis) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) timeoutMillis);
-        factory.setReadTimeout((int) timeoutMillis);
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(java.time.Duration.ofMillis(timeoutMillis));
         return RestClient.builder().requestFactory(factory).build();
     }
 

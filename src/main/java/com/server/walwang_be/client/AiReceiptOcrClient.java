@@ -24,9 +24,7 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
     private final RestClient restClient;
 
     public AiReceiptOcrClient(AiProperties properties) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) properties.ocrTimeoutOrDefault().toMillis());
-        factory.setReadTimeout((int) properties.ocrTimeoutOrDefault().toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(properties.ocrTimeoutOrDefault());
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrl())

@@ -9,6 +9,7 @@ import com.server.walwang_be.repo.StoreSizeStatusRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
@@ -46,6 +47,9 @@ public class MapStoreService {
      * 공사 API가 죽어 있으면 빈 목록을 준다. 지도가 아예 안 뜨는 것보다 낫고,
      * 사용자가 다시 움직이면 재시도되기 때문이다.
      */
+    // 트랜잭션 밖에서 돈다 (KAN-75). 공사 API(지역마다 최대 3초 × 쪽수)를 기다리는 동안 DB 커넥션을 쥐지 않는다.
+    // DB 읽기는 레포지토리·다른 서비스 호출마다 짧게 끝난다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<StoreCardResponse> findVerifiedNearby(double lat, double lng, int radius,
                                                      DogSize size, boolean demo, int limit) {
         // 후보를 반경 + 600m 로 한 번 읽어 매칭하고, 화면(요청 반경) 안으로 다시 좁힌다.
