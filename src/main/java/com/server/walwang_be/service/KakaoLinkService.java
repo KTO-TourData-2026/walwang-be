@@ -6,7 +6,6 @@ import com.server.walwang_be.entity.LoginType;
 import com.server.walwang_be.entity.SocialProvider;
 import com.server.walwang_be.entity.User;
 import com.server.walwang_be.entity.UserSocialAccount;
-import com.server.walwang_be.entity.WithdrawalReason;
 import com.server.walwang_be.repo.UserRepository;
 import com.server.walwang_be.repo.UserSocialAccountRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -175,8 +174,7 @@ public class KakaoLinkService {
      * 어떤 오류도 밖으로 내지 않는다(이미 200을 돌려줬다).
      *
      * 탈퇴 사유는 SELF 다 — 이용자가 스스로 카카오에서 연결을 끊은 것이라 재가입 차단 해시를 남기지 않는다.
-     * 우리 쪽에서 카카오 연결 끊기를 다시 부르지 않는다(이미 끊겼다). KAN-40에서 탈퇴에 끊기 호출을 넣을 때
-     * 이 경로는 제외해야 한다.
+     * 우리 쪽에서 카카오 연결 끊기를 다시 부르지 않는다(이미 끊겼다) — withdrawUnlinkedByKakao 가 그 호출을 뺀 탈퇴다.
      */
     void processUnlinkCallback(String kakaoUserId, String referrerType) {
         try {
@@ -189,7 +187,7 @@ public class KakaoLinkService {
             UserSocialAccount linked = account.get();
             User user = linked.getUser();
             if (user.loginType() == LoginType.KAKAO) {
-                userWithdrawalService.withdraw(user.getUserId(), null, WithdrawalReason.SELF);
+                userWithdrawalService.withdrawUnlinkedByKakao(user.getUserId());
                 log.info("카카오 연결 끊기 웹훅: 카카오 전용 회원 탈퇴 처리 referrer={}", referrerType);
             } else {
                 socialAccountRepository.delete(linked);

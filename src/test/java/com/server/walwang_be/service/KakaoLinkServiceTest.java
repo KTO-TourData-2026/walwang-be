@@ -5,7 +5,6 @@ import com.server.walwang_be.config.KakaoProperties;
 import com.server.walwang_be.entity.SocialProvider;
 import com.server.walwang_be.entity.User;
 import com.server.walwang_be.entity.UserSocialAccount;
-import com.server.walwang_be.entity.WithdrawalReason;
 import com.server.walwang_be.repo.UserRepository;
 import com.server.walwang_be.repo.UserSocialAccountRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -221,7 +220,7 @@ class KakaoLinkServiceTest {
 
         assertThat(service.acceptUnlinkCallback("KakaoAK " + ADMIN_KEY, APP_ID, UID, "ACCOUNT_DELETE")).isTrue();
 
-        verify(userWithdrawalService).withdraw(ME, null, WithdrawalReason.SELF);
+        verify(userWithdrawalService).withdrawUnlinkedByKakao(ME);
         verify(socialAccountRepository, never()).delete(any());
         // 카카오는 이미 끊었다. 우리가 다시 끊지 않는다.
         verifyNoInteractions(kakaoClient);
