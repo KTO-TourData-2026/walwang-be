@@ -204,6 +204,7 @@ public class ReviewService {
 
         return new ReviewCreateResponse(
                 review.getReviewId(),
+                passport == null ? null : passport.getPassportId(),
                 // 확정된 최종 주소가 그대로 나간다. 도장을 찍지 않은 리뷰(동반 불가)는
                 // 화면이 비지 않도록 기본 발도장 자리만 채워 보낸다.
                 stamp == null ? PawStampClient.DEFAULT_STAMP_URL : stamp.stampUrl(),
