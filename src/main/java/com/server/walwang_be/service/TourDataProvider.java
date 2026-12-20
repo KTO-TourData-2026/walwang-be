@@ -85,7 +85,7 @@ public class TourDataProvider {
             List<Map<String, Object>> all = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES; page++) {
                 TourApiClient.TourResponse response = tourApiClient
-                        .areaBasedList(region.regnCd(), region.signguCd(), null, PAGE_SIZE, page, true);
+                        .areaBasedList(region.regnCd(), region.signguCd(), null, PAGE_SIZE, page);
                 all.addAll(response.items());
                 if (response.items().size() < PAGE_SIZE || all.size() >= response.totalCount()) {
                     return all;

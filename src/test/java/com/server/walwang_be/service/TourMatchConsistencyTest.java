@@ -120,7 +120,7 @@ class TourMatchConsistencyTest {
                     .filter(store -> GeoDistance.between(lat, lng, store.getLat(), store.getLng()) <= radius)
                     .toList();
         });
-        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt(), anyBoolean()))
+        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(tourItems.size(), tourItems));
 
         TourStoreMatcher matcher = new TourStoreMatcher(storeRepository);

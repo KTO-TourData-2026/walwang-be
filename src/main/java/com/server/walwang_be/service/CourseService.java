@@ -8,7 +8,6 @@ import com.server.walwang_be.dto.CourseSaveRequest;
 import com.server.walwang_be.dto.CourseStoreResponse;
 import com.server.walwang_be.dto.NearbyPlaceResponse;
 import com.server.walwang_be.dto.SavedCourseSummaryResponse;
-import com.server.walwang_be.entity.AvailabilityStatus;
 import com.server.walwang_be.entity.CourseDuration;
 import com.server.walwang_be.entity.CoursePurpose;
 import com.server.walwang_be.entity.DogSize;
@@ -614,9 +613,5 @@ public class CourseService {
         return purposes.stream().anyMatch(purpose -> purpose.matches(store.getType()));
     }
 
-    /** 리뷰가 없으면 status가 UNKNOWN이라 여기서 걸러지지 않는다 — 가보지 않은 곳도 후보다. */
-    private boolean notImpossible(StoreSizeStatus status) {
-        return status == null || status.status() != AvailabilityStatus.IMPOSSIBLE;
-    }
 
 }

@@ -62,7 +62,7 @@ class TourRegionTest {
     @Test
     void 같은_요청에서_같은_지역은_한_번만_부른다() {
         TourApiClient client = mock(TourApiClient.class);
-        given(client.areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt(), anyBoolean()))
+        given(client.areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(1, List.of(item("강남 가게"))));
         TourDataProvider provider = new TourDataProvider(client);
 
@@ -70,7 +70,7 @@ class TourRegionTest {
         List<TourStoreMatcher.TourPoint> points = provider.points(List.of(GANGNAM, GANGNAM));
 
         assertThat(points).extracting(TourStoreMatcher.TourPoint::title).containsExactly("강남 가게");
-        verify(client, times(1)).areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt(), anyBoolean());
+        verify(client, times(1)).areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -80,9 +80,9 @@ class TourRegionTest {
         for (int i = 0; i < 500; i++) {
             firstPage.add(item("가게" + i));
         }
-        given(client.areaBasedList(eq("11"), eq("680"), any(), eq(500), eq(1), anyBoolean()))
+        given(client.areaBasedList(eq("11"), eq("680"), any(), eq(500), eq(1)))
                 .willReturn(new TourApiClient.TourResponse(501, firstPage));
-        given(client.areaBasedList(eq("11"), eq("680"), any(), eq(500), eq(2), anyBoolean()))
+        given(client.areaBasedList(eq("11"), eq("680"), any(), eq(500), eq(2)))
                 .willReturn(new TourApiClient.TourResponse(501, List.of(item("마지막"))));
 
         assertThat(new TourDataProvider(client).items(GANGNAM)).hasSize(501);
@@ -92,8 +92,8 @@ class TourRegionTest {
     void 한_지역이_실패해도_다른_지역은_쓴다() {
         TourApiClient client = mock(TourApiClient.class);
         willThrow(new IllegalStateException("공사 API 503"))
-                .given(client).areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt(), anyBoolean());
-        given(client.areaBasedList(eq("11"), eq("200"), any(), anyInt(), anyInt(), anyBoolean()))
+                .given(client).areaBasedList(eq("11"), eq("680"), any(), anyInt(), anyInt());
+        given(client.areaBasedList(eq("11"), eq("200"), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(1, List.of(item("성동 가게"))));
 
         List<TourStoreMatcher.TourPoint> points = new TourDataProvider(client)

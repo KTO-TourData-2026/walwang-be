@@ -56,12 +56,6 @@ public class StoreService {
     private final SavedStoreRepository savedStoreRepository;
     private final UserRepository userRepository;
 
-    /** 지도 핀 조회. size가 null이면 두 크기를 모두 내려준다. */
-    public List<StoreCardResponse> findNearby(double lat, double lng, int radius,
-                                              DogSize size, boolean demo) {
-        return toCards(storeRepository.findWithinRadius(lat, lng, radius), size, demo);
-    }
-
     /**
      * 가게명 부분 일치 검색.
      *

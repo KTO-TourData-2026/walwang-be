@@ -8,12 +8,10 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
-import org.springframework.web.util.UriUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,14 +37,15 @@ public class TourApiClient {
 
     private final TourApiProperties properties;
     private final ObjectMapper objectMapper;
-    private final RestClient restClient;
-    /** 지도 조회처럼 사용자가 화면에서 기다리는 요청에 쓰는 짧은 타임아웃 클라이언트. */
+    /**
+     * 지도 조회처럼 사용자가 화면에서 기다리는 요청에 쓰는 짧은 타임아웃 클라이언트.
+     * 30초짜리 일반 클라이언트는 쓰는 곳이 없어 지웠다(KAN-96) — 호출은 지금 지도 조회 하나뿐이다.
+     */
     private final RestClient mapRestClient;
 
     public TourApiClient(TourApiProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.restClient = build(properties.timeoutOrDefault().toMillis());
         this.mapRestClient = build(properties.mapTimeoutOrDefault().toMillis());
     }
 
@@ -57,23 +56,6 @@ public class TourApiClient {
         return RestClient.builder().requestFactory(factory).build();
     }
 
-    /** 시군구 코드 목록. areaCode를 주면 그 시도의 시군구가 나온다. */
-    public TourResponse areaCodes(String areaCode, int numOfRows) {
-        UriComponentsBuilder builder = base("areaCode2")
-                .queryParam("numOfRows", numOfRows)
-                .queryParam("pageNo", 1);
-
-        if (areaCode != null) {
-            builder.queryParam("areaCode", areaCode);
-        }
-        return call("areaCode2", builder.build(true).toUri(), false);
-    }
-
-    public TourResponse areaBasedList(String lDongRegnCd, String lDongSignguCd,
-                                      String contentTypeId, int numOfRows, int pageNo) {
-        return areaBasedList(lDongRegnCd, lDongSignguCd, contentTypeId, numOfRows, pageNo, false);
-    }
-
     /**
      * 지역 기반 목록. 지역은 법정동 코드로 좁힌다.
      *
@@ -82,11 +64,9 @@ public class TourApiClient {
      * lDongRegnCd/lDongSignguCd는 정상적으로 채워져 있다(서울 11 / 성동구 200 → 102건).
      *
      * @param contentTypeId null이면 전체 타입
-     * @param fast          지도 조회처럼 빨리 포기해야 하는 호출이면 true
      */
     public TourResponse areaBasedList(String lDongRegnCd, String lDongSignguCd,
-                                      String contentTypeId, int numOfRows, int pageNo,
-                                      boolean fast) {
+                                      String contentTypeId, int numOfRows, int pageNo) {
         UriComponentsBuilder builder = base("areaBasedList2")
                 .queryParam("numOfRows", numOfRows)
                 .queryParam("pageNo", pageNo)
@@ -102,26 +82,7 @@ public class TourApiClient {
         if (contentTypeId != null) {
             builder.queryParam("contentTypeId", contentTypeId);
         }
-        return call("areaBasedList2", builder.build(true).toUri(), fast);
-    }
-
-    /**
-     * 서비스·오퍼레이션 이름을 직접 지정해 호출한다.
-     * 어떤 경로가 살아 있는지 확인하기 위한 임시 수단이라, 정리되면 지운다.
-     */
-    public TourResponse probe(String service, String operation, Map<String, String> params) {
-        UriComponentsBuilder builder = UriComponentsBuilder
-                .fromUriString("https://apis.data.go.kr/B551011/" + service + "/" + operation)
-                .queryParam("serviceKey", properties.serviceKey())
-                .queryParam("MobileOS", "ETC")
-                .queryParam("MobileApp", properties.mobileAppOrDefault())
-                .queryParam("_type", "json");
-
-        // build(true)는 "이미 인코딩된 값"으로 취급하므로 한글을 그대로 넣으면 거부된다.
-        // serviceKey는 이미 인코딩된 상태라 손대지 않고, 넘겨받은 값만 인코딩한다.
-        params.forEach((key, value) ->
-                builder.queryParam(key, UriUtils.encode(value, StandardCharsets.UTF_8)));
-        return call(service + "/" + operation, builder.build(true).toUri(), false);
+        return call("areaBasedList2", builder.build(true).toUri());
     }
 
     /** 공통 쿼리 파라미터. serviceKey는 이미 인코딩된 값으로 그대로 붙인다. */
@@ -134,7 +95,7 @@ public class TourApiClient {
                 .queryParam("_type", "json");
     }
 
-    private TourResponse call(String operation, URI uri, boolean fast) {
+    private TourResponse call(String operation, URI uri) {
         if (!properties.configured()) {
             throw new IllegalStateException(
                     "tour.service-key가 설정되지 않았습니다. application.yaml을 확인하세요.");
@@ -142,7 +103,7 @@ public class TourApiClient {
 
         String raw;
         try {
-            raw = (fast ? mapRestClient : restClient).get()
+            raw = mapRestClient.get()
                     .uri(uri)
                     .retrieve()
                     .body(String.class);
