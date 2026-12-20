@@ -3,6 +3,7 @@ package com.server.walwang_be.controller;
 import com.server.walwang_be.client.EmailSender;
 import com.server.walwang_be.client.KakaoClient;
 import com.server.walwang_be.client.ReceiptOcrClient;
+import com.server.walwang_be.client.TagParseClient;
 import com.server.walwang_be.client.SupabaseStorageClient;
 import com.server.walwang_be.service.EmailSignupPolicy;
 import com.server.walwang_be.service.EmailVerificationService;
@@ -74,6 +75,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ReceiptOcrClient.OcrUnreadableException.class)
     public ResponseEntity<Map<String, String>> handleOcrUnreadable(ReceiptOcrClient.OcrUnreadableException e) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 자연어 검색: 문장에서 태그를 찾지 못함 → 422 (KAN-50). 문장은 응답·로그에 되비추지 않는다. */
+    @ExceptionHandler(TagParseClient.UnparseableException.class)
+    public ResponseEntity<Map<String, String>> handleTagUnparseable(TagParseClient.UnparseableException e) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 자연어 검색 AI 장애·미연결 → 503 (KAN-50). */
+    @ExceptionHandler(TagParseClient.UnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleTagParseUnavailable(TagParseClient.UnavailableException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(Map.of("message", e.getMessage()));
     }
 

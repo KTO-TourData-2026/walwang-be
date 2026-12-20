@@ -3,6 +3,8 @@ package com.server.walwang_be.config;
 import com.server.walwang_be.client.AiEmbeddingClient;
 import com.server.walwang_be.client.AiPawStampClient;
 import com.server.walwang_be.client.AiReceiptOcrClient;
+import com.server.walwang_be.client.TagParseClient;
+import com.server.walwang_be.client.AiTagParseClient;
 import com.server.walwang_be.client.EmbeddingClient;
 import com.server.walwang_be.client.PawStampClient;
 import com.server.walwang_be.client.ReceiptOcrClient;
@@ -83,6 +85,21 @@ public class AiClientConfig {
             public Optional<float[]> query(List<String> tags) {
                 return Optional.empty();
             }
+        };
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "ai.base-url")
+    public TagParseClient aiTagParseClient(AiProperties properties) {
+        return new AiTagParseClient(properties);
+    }
+
+    /** 자연어 검색이 연결되지 않았을 때. 503 으로 답해 앱이 태그 직접 선택으로 가게 한다. */
+    @Bean
+    @ConditionalOnMissingBean(TagParseClient.class)
+    public TagParseClient stubTagParseClient() {
+        return query -> {
+            throw new TagParseClient.UnavailableException("자연어 검색이 아직 연결되지 않았습니다. 태그를 직접 골라 주세요.", null);
         };
     }
 }
