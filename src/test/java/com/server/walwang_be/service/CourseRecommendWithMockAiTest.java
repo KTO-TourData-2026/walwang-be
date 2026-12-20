@@ -179,7 +179,7 @@ class CourseRecommendWithMockAiTest {
     private CourseRecommendRequest request(List<String> tags) {
         return new CourseRecommendRequest(
                 DogSize.SMALL_MEDIUM, List.of(CoursePurpose.CAFE), CourseDuration.SHORT,
-                CENTER_LAT, CENTER_LNG, tags);
+                CENTER_LAT, CENTER_LNG, tags, null);
     }
 
     private void startMockAi() throws IOException {

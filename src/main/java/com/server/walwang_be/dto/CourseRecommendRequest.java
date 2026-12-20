@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 코스 추천 조건.
@@ -28,6 +29,11 @@ public record CourseRecommendRequest(
         /** 지도 중심 경도 */
         @NotNull Double lng,
         /** 분위기·시설 태그 코드(StoreTag 이름). 없거나 비어 있으면 벡터 정렬을 건너뛴다 */
-        List<String> tags
+        List<String> tags,
+        /**
+         * 출발 가게(KAN-49, 선택). 주면 lat·lng 대신 이 가게 좌표에서 찾고, 이 가게가 코스의 첫 가게가 된다.
+         * 가게 상세의 "여기서 코스 짜기"에서 온다.
+         */
+        UUID startStoreId
 ) {
 }

@@ -1,6 +1,7 @@
 package com.server.walwang_be.service;
 
 import com.server.walwang_be.dto.CourseLegResponse;
+import com.server.walwang_be.dto.CourseComposeRequest;
 import com.server.walwang_be.dto.CourseRecommendRequest;
 import com.server.walwang_be.dto.CourseResponse;
 import com.server.walwang_be.dto.CourseSaveRequest;
@@ -76,10 +77,14 @@ public class CourseService {
      */
     public CourseResponse recommend(CourseRecommendRequest request, boolean demo) {
         CourseDuration duration = request.duration();
+        // 출발 가게가 있으면 그 가게 좌표가 지도 중심을 대신한다 (KAN-49).
+        Store startStore = request.startStoreId() == null ? null : loadStore(request.startStoreId());
+        double centerLat = startStore == null ? request.lat() : startStore.getLat();
+        double centerLng = startStore == null ? request.lng() : startStore.getLng();
         // 공사 매칭은 검색 반경보다 넓게(반경 + 600m) 읽어 판정하고, 후보는 검색 반경으로 좁혀 받는다.
         // 지도·대안과 같은 셈이라 같은 가게는 어느 화면에서든 같은 판정을 받는다.
         TourVerifier.Scope scope = tourVerifier.within(
-                request.lat(), request.lng(), duration.searchRadius());
+                centerLat, centerLng, duration.searchRadius());
         List<Store> nearby = scope.stores();
 
         // 공사 목록과 리뷰 점수, 두 갈래의 근거를 모아 후보를 고른다.
@@ -105,12 +110,20 @@ public class CourseService {
         // 유사도로 "어디를 갈지"를 먼저 정하고, 그 안에서 "어떤 순서로 걸을지"를 짠다.
         // 벡터를 못 받으면 예전처럼 후보 전체를 거리순 동선에 그대로 맡긴다.
         List<Store> selected = rankCandidates(candidates, request.tags(), demo)
-                .map(ranked -> pickWithinWalkBudget(ranked, request.lat(), request.lng(), duration))
+                .map(ranked -> pickWithinWalkBudget(ranked, centerLat, centerLng, duration))
                 .orElse(candidates);
         // 출발점 가게를 후보에서 빼지 않는다. 조건에 맞으면 거리 0이라 맨 먼저 담기고,
         // 출발점 바로 뒤에 다시 나온다(그 사이 구간은 0m/0분).
-        List<Store> route = buildRoute(selected, request.lat(), request.lng(), duration.maxStores());
-        Point start = new Point(request.lat(), request.lng());
+        List<Store> route = buildRoute(selected, centerLat, centerLng, duration.maxStores());
+        if (startStore != null) {
+            // 출발 가게는 조건과 상관없이 첫 가게다 — 이용자가 고른 곳이다. 자리는 maxStores 안에서 낸다.
+            route = startingWith(startStore, route, duration.maxStores());
+        }
+        // 출발 가게는 주변 후보(nearby) 밖일 수 있어 그때만 경로 기준으로 다시 읽는다.
+        Map<UUID, StoreSizeStatus> routeStatuses = startStore == null
+                ? statusByStore
+                : storeCandidates.statuses(route, request.dogSize(), demo);
+        Point start = new Point(centerLat, centerLng);
         Walk walk = walk(route, start);
 
         return new CourseResponse(
@@ -126,7 +139,7 @@ public class CourseService {
                 null,
                 relaxed,
                 withStart(start, storeCandidates.toResponses(
-                        route, statusByStore, storeCandidates.tags(route, demo), demo)),
+                        route, routeStatuses, storeCandidates.tags(route, demo), demo)),
                 nearbyPlaceFinder.around(route));
     }
 
@@ -140,9 +153,12 @@ public class CourseService {
         if (storeIds.isEmpty()) {
             throw new IllegalArgumentException("코스에 가게가 한 곳 이상 있어야 합니다.");
         }
+        if (storeIds.size() > CourseComposeRequest.MAX_STORES) {
+            throw new IllegalArgumentException("코스에는 가게를 " + CourseComposeRequest.MAX_STORES + "곳까지 담을 수 있습니다.");
+        }
         List<Store> stores = loadStoresInOrder(storeIds);
-        // 출발 좌표는 프론트에서 받지 않고 첫 가게 좌표로 채운다. 방금 읽은 가게라 쿼리를 더 하지 않는다.
-        Store first = stores.isEmpty() ? null : stores.get(0);
+        // 출발 좌표는 저장하지 않는다(처리방침). 가게에서 출발한 코스만 출발 가게를 남긴다 (KAN-49).
+        Store startStore = request.startStoreId() == null ? null : loadStore(request.startStoreId());
 
         SavedCourse course = SavedCourse.builder()
                 // 저장만 할 것이라 User를 실제로 읽어올 필요가 없다.
@@ -152,8 +168,7 @@ public class CourseService {
                 .purposes(request.purposes())
                 .duration(request.duration())
                 .description(request.description())
-                .startLat(first == null ? null : first.getLat())
-                .startLng(first == null ? null : first.getLng())
+                .startStore(startStore)
                 .demo(demo)
                 .build();
 
@@ -247,6 +262,75 @@ public class CourseService {
         savedCourseRepository.delete(loadOwnedCourse(userId, courseId));
     }
 
+    /**
+     * POST /courses/compose (KAN-49). 이용자가 고른 가게들로 경로·거리만 다시 계산한다. 순서는 그대로 둔다.
+     * 저장하지 않으므로 좌표도 남지 않는다.
+     */
+    @Transactional(readOnly = true)
+    public CourseResponse compose(CourseComposeRequest request, boolean demo) {
+        List<UUID> storeIds = request.storeIds().stream()
+                .filter(id -> id != null && !CourseStoreResponse.START_POINT_ID.equals(id))
+                .toList();
+        if (storeIds.size() < CourseComposeRequest.MIN_STORES || storeIds.size() > CourseComposeRequest.MAX_STORES) {
+            throw new IllegalArgumentException("가게는 " + CourseComposeRequest.MIN_STORES + "~"
+                    + CourseComposeRequest.MAX_STORES + "곳이어야 합니다.");
+        }
+        if (storeIds.stream().distinct().count() != storeIds.size()) {
+            throw new IllegalArgumentException("같은 가게를 두 번 넣을 수 없습니다.");
+        }
+        if (request.startStoreId() == null && (request.lat() == null) != (request.lng() == null)) {
+            throw new IllegalArgumentException("lat·lng 는 함께 보내야 합니다.");
+        }
+        List<Store> stores = loadStoresInOrder(storeIds);
+        Point start;
+        if (request.startStoreId() != null) {
+            Store startStore = loadStore(request.startStoreId());
+            start = new Point(startStore.getLat(), startStore.getLng());
+        } else if (request.lat() != null) {
+            start = new Point(request.lat(), request.lng());
+        } else {
+            start = new Point(stores.get(0).getLat(), stores.get(0).getLng());
+        }
+
+        Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, request.dogSize(), demo);
+        Walk walk = walk(stores, start);
+        return new CourseResponse(
+                null,
+                null,
+                request.dogSize(),
+                request.purposes() == null ? List.of() : request.purposes(),
+                request.duration(),
+                walk.distanceMeters(),
+                walk.durationMinutes(),
+                walk.path(),
+                walk.legs(),
+                null,
+                false,
+                withStart(start, storeCandidates.toResponses(
+                        stores, statusByStore, storeCandidates.tags(stores, demo), demo)),
+                nearbyPlaceFinder.around(stores));
+    }
+
+    private Store loadStore(UUID storeId) {
+        return storeRepository.findById(storeId)
+                .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
+    }
+
+    /** first 를 맨 앞에 두고, 이미 있으면 그 자리에서 빼고, maxStores 를 넘으면 뒤에서 자른다. */
+    static List<Store> startingWith(Store first, List<Store> route, int maxStores) {
+        List<Store> result = new ArrayList<>(maxStores);
+        result.add(first);
+        for (Store store : route) {
+            if (result.size() >= maxStores) {
+                break;
+            }
+            if (!store.getStoreId().equals(first.getStoreId())) {
+                result.add(store);
+            }
+        }
+        return result;
+    }
+
     private SavedCourse loadOwnedCourse(UUID userId, UUID courseId) {
         SavedCourse course = savedCourseRepository.findWithStoresByCourseId(courseId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 코스입니다."));
@@ -266,6 +350,10 @@ public class CourseService {
      * @param stores 비어 있지 않아야 한다
      */
     private Point startOf(SavedCourse course, List<Store> stores) {
+        if (course.getStartStore() != null) {
+            return new Point(course.getStartStore().getLat(), course.getStartStore().getLng());
+        }
+        // 12/24 전에 저장한 코스는 첫 가게 좌표가 여기 들어 있다. 첫 가게 좌표라 결과가 같다.
         if (course.getStartLat() != null && course.getStartLng() != null) {
             return new Point(course.getStartLat(), course.getStartLng());
         }
