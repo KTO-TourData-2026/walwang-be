@@ -88,8 +88,20 @@ public class UserService {
                 passportRepository.countByUser_UserId(userId),
                 savedStoreRepository.countByUser_UserIdAndDemo(userId, demo),
                 friendshipRepository.countByUser_UserId(userId),
-                friendRequestRepository.countByAddressee_UserIdAndStatus(userId, FriendRequestStatus.PENDING),
+                hasUnreadFriendRequest(user),
                 userSocialAccountRepository.existsByUser_UserIdAndProvider(userId, SocialProvider.KAKAO));
+    }
+
+    /**
+     * 받은 요청함을 마지막으로 본 뒤 들어온 대기 요청이 있는지 (KAN-165).
+     * 한 번도 안 봤으면 대기 요청이 하나라도 있으면 true 다.
+     */
+    private boolean hasUnreadFriendRequest(User user) {
+        Instant seenAt = user.getFriendRequestsSeenAt();
+        return seenAt == null
+                ? friendRequestRepository.existsByAddressee_UserIdAndStatus(user.getUserId(), FriendRequestStatus.PENDING)
+                : friendRequestRepository.existsByAddressee_UserIdAndStatusAndCreatedAtAfter(
+                        user.getUserId(), FriendRequestStatus.PENDING, seenAt);
     }
 
     /**

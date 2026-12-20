@@ -93,6 +93,10 @@ ALTER TABLE users ALTER COLUMN friend_code SET NOT NULL;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS uk_users_friend_code;
 ALTER TABLE users ADD CONSTRAINT uk_users_friend_code UNIQUE (friend_code);
 
+-- 받은 친구 요청함을 마지막으로 본 시각 (KAN-165, 12/3 추가). 비어 있으면 한 번도 안 봤다.
+-- 개발 DB 는 이 파일을 이미 적용했으므로 이 한 줄만 따로 실행한다.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS friend_requests_seen_at TIMESTAMP;
+
 -- =====================================================================
 -- 2) user_social_accounts — 카카오 로그인·연동 공용
 -- =====================================================================

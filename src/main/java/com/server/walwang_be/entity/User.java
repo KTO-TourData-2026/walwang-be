@@ -83,6 +83,15 @@ public class User {
     @Column(name = "friend_code", nullable = false, length = FriendCode.LENGTH)
     private String friendCode;
 
+    /**
+     * 받은 친구 요청함을 마지막으로 본 시각 (KAN-165). 비어 있으면 한 번도 안 봤다.
+     * 이 시각 뒤에 들어온 대기 요청이 있으면 GET /user/me 의 hasUnreadFriendRequest 가 true 다.
+     * 요청마다 읽음 상태를 두지 않는다 — 수락·거절·차단과 상태가 꼬이지 않게.
+     * 값은 UserRepository.markFriendRequestsSeen 이 바로 고친다.
+     */
+    @Column(name = "friend_requests_seen_at")
+    private Instant friendRequestsSeenAt;
+
     @Builder
     private User(String email, String password, String nickname, Instant emailVerifiedAt) {
         this.email = email;

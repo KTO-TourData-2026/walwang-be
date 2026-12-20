@@ -7,6 +7,7 @@ import com.server.walwang_be.client.SupabaseStorageClient;
 import com.server.walwang_be.service.EmailSignupPolicy;
 import com.server.walwang_be.service.EmailVerificationService;
 import com.server.walwang_be.service.ProfileService;
+import com.server.walwang_be.service.RateLimitExceededException;
 import com.server.walwang_be.service.UserService;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -86,6 +87,13 @@ public class GlobalExceptionHandler {
     /** 인증 메일 발송 한도 초과 → 429. */
     @ExceptionHandler(EmailVerificationService.TooManyRequestsException.class)
     public ResponseEntity<Map<String, String>> handleTooManyRequests(EmailVerificationService.TooManyRequestsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("message", e.getMessage()));
+    }
+
+    /** 회원별 요청 한도 초과(친구 코드 조회·친구 요청 등) → 429. */
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<Map<String, String>> handleRateLimit(RateLimitExceededException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .body(Map.of("message", e.getMessage()));
     }

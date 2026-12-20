@@ -2,8 +2,13 @@ package com.server.walwang_be.repo;
 
 import com.server.walwang_be.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
@@ -17,4 +22,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByNickname(String nickname);
+
+    Optional<User> findByFriendCode(String friendCode);
+
+    /**
+     * 받은 친구 요청함을 본 시각 (KAN-165). 회원 행을 읽지 않고 바로 고친다 —
+     * 목록을 열 때마다 불리는데, 회원 엔티티를 더티 체킹으로 고치면 다른 필드까지 덮을 수 있다.
+     */
+    @Modifying
+    @Query("update User u set u.friendRequestsSeenAt = :seenAt where u.userId = :userId")
+    int markFriendRequestsSeen(@Param("userId") UUID userId, @Param("seenAt") Instant seenAt);
 }

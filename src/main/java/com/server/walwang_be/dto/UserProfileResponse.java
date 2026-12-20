@@ -27,8 +27,11 @@ public record UserProfileResponse(
         LoginType loginType,
         ProfileVisibility profileVisibility,
         int friendCount,
-        /** 받은 친구 요청 중 아직 응답하지 않은 것. */
-        int receivedFriendRequestCount,
+        /**
+         * 받은 요청함을 마지막으로 본 뒤 들어온 대기 중 친구 요청이 있는지 (KAN-165).
+         * 받은 요청함(GET /friends/requests?box=received)을 열면 false 가 된다.
+         */
+        boolean hasUnreadFriendRequest,
         /** 없으면 null — 앱이 기본 이미지를 보인다. */
         String profileImageUrl,
         String friendCode,
@@ -36,7 +39,7 @@ public record UserProfileResponse(
         boolean kakaoLinked
 ) {
     public static UserProfileResponse of(User user, long reviewCount, long stampCount, long savedStoreCount,
-                                         long friendCount, long receivedFriendRequestCount,
+                                         long friendCount, boolean hasUnreadFriendRequest,
                                          boolean kakaoLinked) {
         return new UserProfileResponse(
                 user.getUserId(),
@@ -48,7 +51,7 @@ public record UserProfileResponse(
                 user.loginType(),
                 user.getProfileVisibility(),
                 (int) friendCount,
-                (int) receivedFriendRequestCount,
+                hasUnreadFriendRequest,
                 user.getProfileImageUrl(),
                 user.getFriendCode(),
                 kakaoLinked);
