@@ -35,7 +35,7 @@ class AdminLoginCsrfFlowTest extends AdminWebTestSupport {
         mockMvc.perform(post("/admin/login").session(page.session()).with(fromAllowedIp())
                         .param("_csrf", page.token())
                         .param("username", USERNAME).param("password", PASSWORD).param("code", currentCode()))
-                .andExpect(redirectedUrl("/admin/users"));
+                .andExpect(redirectedUrl("/admin/reports"));
     }
 
     @Test

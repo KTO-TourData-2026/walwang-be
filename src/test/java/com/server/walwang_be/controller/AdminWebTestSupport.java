@@ -140,7 +140,7 @@ abstract class AdminWebTestSupport {
                         .param("username", USERNAME)
                         .param("password", PASSWORD)
                         .param("code", currentCode()))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/reports"))
                 .andReturn();
         return (MockHttpSession) result.getRequest().getSession(false);
     }

@@ -93,7 +93,10 @@ public class AdminSecurityConfig {
                         DisableEncodeUrlFilter.class)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/admin/login", "/admin/admin.css").permitAll()
-                        .anyRequest().hasRole("ADMIN"))
+                        // 회원 정보·재집계·접속기록은 ADMIN 만 (KAN-97). 신고 처리는 MODERATOR 도.
+                        .requestMatchers("/admin/users/**", "/admin/recompute/**", "/admin/access-logs/**")
+                        .hasRole("ADMIN")
+                        .anyRequest().hasRole("MODERATOR"))
                 .authenticationManager(new ProviderManager(provider))
                 .formLogin(form -> form
                         .loginPage("/admin/login")
@@ -109,7 +112,7 @@ public class AdminSecurityConfig {
                 // CsrfFilter 도 여기서 정한 핸들러를 쓴다.
                 .exceptionHandling(exceptions -> exceptions
                         .accessDeniedHandler(new AdminAccessDeniedHandler()))
-                // 로그인 전 요청을 세션에 담아 두지 않는다. 로그인하면 늘 회원 목록으로 간다.
+                // 로그인 전 요청을 세션에 담아 두지 않는다. 로그인하면 늘 신고 목록으로 간다(KAN-97).
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .sessionManagement(session -> session
                         .sessionFixation(fixation -> fixation.changeSessionId())

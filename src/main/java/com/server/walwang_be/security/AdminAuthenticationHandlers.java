@@ -43,7 +43,8 @@ public class AdminAuthenticationHandlers
         request.getSession().setMaxInactiveInterval((int) SESSION_IDLE.toSeconds());
         record(request, authentication.getName(), AccessAction.LOGIN_SUCCESS, "관리자 로그인");
         // 저장해 둔 원래 요청으로 돌려보내지 않는다. 늘 같은 첫 화면으로 간다.
-        response.sendRedirect(request.getContextPath() + "/admin/users");
+        // 첫 화면은 신고 목록이다 (KAN-97). 신고만 보러 온 사람이 회원 목록부터 보지 않게 한다.
+        response.sendRedirect(request.getContextPath() + "/admin/reports");
     }
 
     @Override

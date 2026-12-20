@@ -8,6 +8,7 @@ import com.server.walwang_be.dto.AdminUserListItem;
 import com.server.walwang_be.entity.AccessAction;
 import com.server.walwang_be.security.AccessLogEnforcementInterceptor;
 import com.server.walwang_be.security.AdminAuthenticationProvider;
+import com.server.walwang_be.security.AdminRole;
 import com.server.walwang_be.security.AdminOperator;
 import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.AccessLogService;
@@ -76,9 +77,10 @@ public class AdminController {
         CsrfToken csrf = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
         model.addAttribute("csrfParameter", csrf == null ? "_csrf" : csrf.getParameterName());
         model.addAttribute("csrfToken", csrf == null ? "" : csrf.getToken());
-        boolean signedIn = authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(authority -> AdminAuthenticationProvider.ROLE.equals(authority.getAuthority()));
+        boolean signedIn = hasAuthority(authentication, AdminRole.ROLE_MODERATOR);
         model.addAttribute("operator", signedIn ? authentication.getName() : "");
+        // 메뉴에서 ADMIN 전용 화면(회원·재집계·접속기록)을 MODERATOR 에게 숨긴다. 막는 것은 보안 설정이 한다.
+        model.addAttribute("isAdmin", hasAuthority(authentication, AdminRole.ROLE_ADMIN));
     }
 
     @GetMapping("/login")
@@ -461,6 +463,11 @@ public class AdminController {
         String operator = AdminOperator.require(authentication);
         accessLogService.record(operator, clientIpResolver.resolve(request), action, targetUserId, detail);
         AccessLogEnforcementInterceptor.markRecorded(request);
+    }
+
+    private static boolean hasAuthority(Authentication authentication, String authority) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> authority.equals(granted.getAuthority()));
     }
 
     private static String normalizeQuery(String q) {

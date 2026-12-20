@@ -84,7 +84,8 @@ public class AdminAuthenticationProvider implements AuthenticationProvider {
 
         loginAttempts.clearFailures(username, details.ip());
         return UsernamePasswordAuthenticationToken.authenticated(
-                username, null, List.of(new SimpleGrantedAuthority(ROLE)));
+                username, null, account.get().role().authorities().stream()
+                        .map(SimpleGrantedAuthority::new).toList());
     }
 
     @Override

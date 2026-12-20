@@ -57,13 +57,13 @@ class AdminAccountConfigTest {
     void 형식이_틀린_계정은_건너뛴다() {
         String hash = encoder.encode("pw");
         AdminAccountRegistry registry = new AdminAccountRegistry(new AdminProperties(List.of(
-                new AdminProperties.Account("alice", hash, SECRET),
+                new AdminProperties.Account("alice", hash, SECRET, null),
                 // '$'가 변수로 해석돼 잘린 해시
-                new AdminProperties.Account("cut", "a$10" + hash.substring(6), SECRET),
-                new AdminProperties.Account("shortotp", hash, "GEZDGNBV"),
-                new AdminProperties.Account("badotp", hash, "not base32!"),
-                new AdminProperties.Account("공백 있는 이름", hash, SECRET),
-                new AdminProperties.Account("alice", hash, SECRET)
+                new AdminProperties.Account("cut", "a$10" + hash.substring(6), SECRET, null),
+                new AdminProperties.Account("shortotp", hash, "GEZDGNBV", null),
+                new AdminProperties.Account("badotp", hash, "not base32!", null),
+                new AdminProperties.Account("공백 있는 이름", hash, SECRET, null),
+                new AdminProperties.Account("alice", hash, SECRET, null)
         ), List.of()));
 
         assertThat(registry.size()).isEqualTo(1);
@@ -79,7 +79,7 @@ class AdminAccountConfigTest {
         String hash2y = "$2y$" + hash2a.substring(4);
 
         AdminAccountRegistry registry = new AdminAccountRegistry(new AdminProperties(
-                List.of(new AdminProperties.Account("alice", hash2y, SECRET)), List.of()));
+                List.of(new AdminProperties.Account("alice", hash2y, SECRET, null)), List.of()));
 
         assertThat(registry.find("alice")).isPresent();
         assertThat(encoder.matches("correct horse", hash2y)).isTrue();

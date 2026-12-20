@@ -20,7 +20,7 @@ public final class AdminOperator {
                 || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof String name)
                 || authentication.getAuthorities().stream()
-                .noneMatch(authority -> AdminAuthenticationProvider.ROLE.equals(authority.getAuthority()))) {
+                .noneMatch(authority -> AdminRole.ROLE_MODERATOR.equals(authority.getAuthority()))) {
             throw new AccessDeniedException("관리자 인증이 아닙니다.");
         }
         return name;
