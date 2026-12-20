@@ -188,8 +188,10 @@ public class CourseService {
      * DB 읽기와 외부 호출을 나눈다 (KAN-75). 코스·가게·상태는 짧은 읽기 트랜잭션에서 다 꺼내 두고,
      * 티맵(구간마다 최대 수 초)과 공사 API(주변 관광지)는 트랜잭션이 끝난 뒤에 부른다.
      * purposes·stores 는 지연 로딩이라 읽기 트랜잭션 안에서 꺼내야 한다 — open-in-view 에 기대지 않는다.
+     *
+     * 메서드에는 트랜잭션을 걸지 않는다. 컨트롤러에서 부르면 바깥 트랜잭션이 없어 읽기만 짧은 트랜잭션이 되고,
+     * 바깥 트랜잭션 안에서 부르면(테스트) 거기에 참여해 같은 데이터를 본다.
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CourseResponse findOne(UUID userId, UUID courseId, boolean demo) {
         TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
         readOnly.setReadOnly(true);
