@@ -10,6 +10,8 @@ import com.server.walwang_be.service.PassportCommentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import com.server.walwang_be.service.IdempotencyService;
+import org.springframework.web.bind.annotation.RequestHeader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +34,7 @@ import java.util.UUID;
 public class PassportCommentController {
 
     private final PassportCommentService commentService;
+    private final IdempotencyService idempotencyService;
 
     @GetMapping("/passports/{passportId}/comments")
     public ResponseEntity<SliceResponse<CommentItemResponse>> findComments(
@@ -46,9 +49,12 @@ public class PassportCommentController {
     @PostMapping("/passports/{passportId}/comments")
     public ResponseEntity<CommentCreateResponse> createComment(@AuthenticationPrincipal UUID me,
                                                                @PathVariable UUID passportId,
-                                                               @Valid @RequestBody CommentCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(commentService.createComment(me, passportId, request.content()));
+                                                               @Valid @RequestBody CommentCreateRequest request,
+                                                               @RequestHeader(value = IdempotencyService.HEADER,
+                                                                       required = false) String idempotencyKey) {
+        return idempotencyService.execute(me, "comment-create", idempotencyKey, CommentCreateResponse.class,
+                () -> ResponseEntity.status(HttpStatus.CREATED)
+                        .body(commentService.createComment(me, passportId, request.content())));
     }
 
     /** 작성자·도장 주인만. 200 / 403 / 404 */

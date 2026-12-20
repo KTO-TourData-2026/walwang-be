@@ -9,6 +9,8 @@ import com.server.walwang_be.dto.SliceResponse;
 import com.server.walwang_be.service.FriendService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import com.server.walwang_be.service.IdempotencyService;
+import org.springframework.web.bind.annotation.RequestHeader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +33,7 @@ import java.util.UUID;
 public class FriendController {
 
     private final FriendService friendService;
+    private final IdempotencyService idempotencyService;
 
     /** 친구 코드로 회원 찾기. 404 없음·차단 / 429 */
     @GetMapping("/users/by-friend-code/{friendCode}")
@@ -42,8 +45,10 @@ public class FriendController {
     /** 친구 요청. 상대 요청이 이미 있으면 바로 수락(ACCEPTED). 201 / 400 / 404 / 409 / 429 */
     @PostMapping("/friends/requests")
     public ResponseEntity<FriendRequestCreateResponse> sendRequest(
-            @AuthenticationPrincipal UUID userId, @RequestBody FriendRequestCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(friendService.sendRequest(userId, request));
+            @AuthenticationPrincipal UUID userId, @RequestBody FriendRequestCreateRequest request,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey) {
+        return idempotencyService.execute(userId, "friend-request", idempotencyKey, FriendRequestCreateResponse.class,
+                () -> ResponseEntity.status(HttpStatus.CREATED).body(friendService.sendRequest(userId, request)));
     }
 
     /** 대기 중인 친구 요청 목록. box=received 를 열면 hasUnreadFriendRequest 가 false 가 된다. */

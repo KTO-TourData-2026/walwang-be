@@ -7,6 +7,8 @@ import com.server.walwang_be.dto.CourseResponse;
 import com.server.walwang_be.dto.CourseSaveRequest;
 import com.server.walwang_be.service.CourseService;
 import jakarta.validation.Valid;
+import com.server.walwang_be.service.IdempotencyService;
+import org.springframework.web.bind.annotation.RequestHeader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,6 +31,7 @@ import java.util.UUID;
 public class CourseController {
 
     private final CourseService courseService;
+    private final IdempotencyService idempotencyService;
 
     /**
      * 코스 추천. 저장하지 않고 결과만 돌려준다 —
@@ -53,8 +56,11 @@ public class CourseController {
     @PostMapping("/courses")
     public ResponseEntity<CourseCreateResponse> save(@AuthenticationPrincipal UUID userId,
                                                      @Valid @RequestBody CourseSaveRequest request,
-                                                     @RequestParam(defaultValue = "false") boolean demo) {
-        return ResponseEntity.ok(new CourseCreateResponse(courseService.save(userId, request, demo)));
+                                                     @RequestParam(defaultValue = "false") boolean demo,
+                                                     @RequestHeader(value = IdempotencyService.HEADER, required = false)
+                                                     String idempotencyKey) {
+        return idempotencyService.execute(userId, "course-save", idempotencyKey, CourseCreateResponse.class,
+                () -> ResponseEntity.ok(new CourseCreateResponse(courseService.save(userId, request, demo))));
     }
 
     /** 저장한 코스 상세. 남의 코스면 403. */
