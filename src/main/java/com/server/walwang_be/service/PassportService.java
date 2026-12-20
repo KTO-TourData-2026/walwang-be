@@ -3,6 +3,7 @@ package com.server.walwang_be.service;
 import com.server.walwang_be.client.PawStampClient;
 import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
+import com.server.walwang_be.dto.StampStatusResponse;
 import com.server.walwang_be.entity.Passport;
 import com.server.walwang_be.entity.Review;
 import com.server.walwang_be.entity.StampStatus;
@@ -33,6 +34,7 @@ public class PassportService {
 
     private final PassportRepository passportRepository;
     private final StampGenerator stampGenerator;
+    private final PassportAccessService passportAccessService;
 
     /**
      * 여권 미리보기. 시연 도장과 실제 도장이 함께 나간다(PassportRepository).
@@ -41,10 +43,15 @@ public class PassportService {
      */
     @Transactional(readOnly = true)
     public List<PassportSummaryResponse> findMine(UUID userId, int page, int size) {
-        return passportRepository
+        List<Passport> passports = passportRepository
                 .findByUser_UserIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
-                .map(PassportSummaryResponse::from)
                 .getContent();
+        var stats = passportAccessService.statsOf(userId,
+                passports.stream().map(Passport::getPassportId).toList());
+        return passports.stream()
+                .map(p -> PassportSummaryResponse.from(p, stats.getOrDefault(p.getPassportId(),
+                        PassportAccessService.Stats.EMPTY)))
+                .toList();
     }
 
     /**
@@ -57,13 +64,35 @@ public class PassportService {
      */
     @Transactional(readOnly = true)
     public PassportDetailResponse findOne(UUID userId, UUID passportId, boolean demo) {
+        Passport passport = findMyPassport(userId, passportId);
+        return PassportDetailResponse.from(passport, demo, passportAccessService.statsOf(userId, passportId));
+    }
+
+    /** PUT /user/me/passport/{id}/diary (KAN-45). 쓰거나 고친다. 남의 도장 403 / 없음 404 */
+    @Transactional
+    public void writeDiary(UUID userId, UUID passportId, String content) {
+        findMyPassport(userId, passportId).writeDiary(content.strip());
+    }
+
+    /** DELETE /user/me/passport/{id}/diary (KAN-45). 없어도 200. */
+    @Transactional
+    public void deleteDiary(UUID userId, UUID passportId) {
+        findMyPassport(userId, passportId).deleteDiary();
+    }
+
+    /** GET /user/me/passport/{id}/stamp (KAN-45). 도장 생성 상태 폴링. */
+    @Transactional(readOnly = true)
+    public StampStatusResponse findStampStatus(UUID userId, UUID passportId) {
+        return StampStatusResponse.from(findMyPassport(userId, passportId));
+    }
+
+    private Passport findMyPassport(UUID userId, UUID passportId) {
         Passport passport = passportRepository.findWithReviewByPassportId(passportId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 여권입니다."));
-
         if (!passport.getUser().getUserId().equals(userId)) {
             throw new AccessDeniedException("자신의 여권만 볼 수 있습니다.");
         }
-        return PassportDetailResponse.from(passport, demo);
+        return passport;
     }
 
     /**

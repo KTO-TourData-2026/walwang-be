@@ -91,6 +91,31 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
     Page<Review> findByUser_UserIdAndBlindStatusOrderByCreatedAtDesc(
             UUID userId, BlindStatus blindStatus, Pageable pageable);
 
+    /**
+     * 작성자 프로필의 리뷰 목록 (KAN-42). 공개 범위와 상관없이 항상 보인다 — 가게 화면과 같은 기준이다:
+     * 블라인드 제외, 인증 안 된 리뷰는 작성자 본인에게만. 최신순, 가게를 함께 읽는다.
+     */
+    @EntityGraph(attributePaths = "store")
+    @Query("""
+            select r from Review r
+             where r.user.userId = :userId
+               and r.blindStatus = com.server.walwang_be.entity.BlindStatus.NORMAL
+               and (r.verified = true or r.user.userId = :viewerId)
+             order by r.createdAt desc, r.reviewId
+            """)
+    org.springframework.data.domain.Slice<Review> findPublicByUser(@Param("userId") UUID userId,
+                                                                   @Param("viewerId") UUID viewerId,
+                                                                   Pageable pageable);
+
+    /** 작성자 프로필의 리뷰 수. findPublicByUser 와 같은 기준으로 센다. */
+    @Query("""
+            select count(r) from Review r
+             where r.user.userId = :userId
+               and r.blindStatus = com.server.walwang_be.entity.BlindStatus.NORMAL
+               and (r.verified = true or r.user.userId = :viewerId)
+            """)
+    long countPublicByUser(@Param("userId") UUID userId, @Param("viewerId") UUID viewerId);
+
     /** 마이 화면의 리뷰 수. 목록과 같은 기준으로 센다(demo·verified 모두 거르지 않는다). */
     long countByUser_UserIdAndBlindStatus(UUID userId, BlindStatus blindStatus);
 

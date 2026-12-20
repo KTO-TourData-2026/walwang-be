@@ -11,6 +11,8 @@ import com.server.walwang_be.dto.KakaoSignUpRequest;
 import com.server.walwang_be.dto.MyReviewResponse;
 import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
+import com.server.walwang_be.dto.DiaryRequest;
+import com.server.walwang_be.dto.StampStatusResponse;
 import com.server.walwang_be.dto.PasswordResetConfirmRequest;
 import com.server.walwang_be.dto.PasswordResetSendRequest;
 import com.server.walwang_be.dto.ProfileImageResponse;
@@ -378,6 +380,33 @@ public class UserController {
             @PathVariable UUID passportId,
             @RequestParam(defaultValue = "false") boolean demo) {
         return ResponseEntity.ok(passportService.findOne(userId, passportId, demo));
+    }
+
+    /** 일기 쓰기·고치기 (KAN-45). 200자, 빈 글 400. 남의 도장 403 / 없음 404 */
+    @PutMapping("/me/passport/{passportId}/diary")
+    public ResponseEntity<Void> writeDiary(
+            @AuthenticationPrincipal UUID userId,
+            @PathVariable UUID passportId,
+            @Valid @RequestBody DiaryRequest request) {
+        passportService.writeDiary(userId, passportId, request.content());
+        return ResponseEntity.ok().build();
+    }
+
+    /** 일기 지우기 (KAN-45). 없어도 200. */
+    @DeleteMapping("/me/passport/{passportId}/diary")
+    public ResponseEntity<Void> deleteDiary(
+            @AuthenticationPrincipal UUID userId,
+            @PathVariable UUID passportId) {
+        passportService.deleteDiary(userId, passportId);
+        return ResponseEntity.ok().build();
+    }
+
+    /** 도장 생성 상태 (KAN-45). 리뷰 작성 직후 PENDING 이면 앱이 몇 초 간격으로 부른다. */
+    @GetMapping("/me/passport/{passportId}/stamp")
+    public ResponseEntity<StampStatusResponse> findStampStatus(
+            @AuthenticationPrincipal UUID userId,
+            @PathVariable UUID passportId) {
+        return ResponseEntity.ok(passportService.findStampStatus(userId, passportId));
     }
 
     private ResponseEntity<RefreshTokenResponse> toTokenResponse(TokenResponse tokens) {
