@@ -15,7 +15,7 @@ import java.time.Duration;
  *     통신사 NAT로 여러 사람이 한 IP를 쓸 수 있어 이메일 기준보다 넉넉히 둔다.
  *
  * 이메일은 원문이 아니라 EmailHasher 해시로 센다 — Redis 에 주소를 남기지 않는다.
- * 처리방침 12-22판 "로그인 시도 횟수 제한 기록"의 보유 기간이 이 WINDOW 다.
+ * 처리방침 12-24판 "로그인 시도 횟수 제한 기록"의 보유 기간이 이 WINDOW 다.
  */
 @Repository
 @RequiredArgsConstructor

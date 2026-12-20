@@ -11,7 +11,7 @@ import java.util.Optional;
  * 비밀번호 재설정(KAN-37)의 임시 상태. 가입 인증(EmailVerificationRepository)과 키를 나눈다 —
  * 한쪽 요청이 다른 쪽 쿨다운·한도를 쓰지 않게.
  *
- *   pw_reset:code:{h}      -> 6자리 코드        10분. 개인정보 처리방침 12-22판에 적힌 유효시간이다.
+ *   pw_reset:code:{h}      -> 6자리 코드        10분. 개인정보 처리방침 12-24판에 적힌 유효시간이다.
  *   pw_reset:attempts:{h}  -> 검증 시도 횟수    새 코드를 보내면 지운다.
  *   pw_reset:cooldown:{h}  -> "1"               1분.
  *   pw_reset:hourly:{h}    -> 요청 횟수         첫 요청부터 1시간.
@@ -24,7 +24,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PasswordResetRepository {
 
-    /** 재설정 코드 유효시간. 처리방침 12-22판 4조에 10분으로 적혀 있다 — 바꾸면 방침과 메일 본문도 바꿔야 한다. */
+    /** 재설정 코드 유효시간. 처리방침 12-24판 4조에 10분으로 적혀 있다 — 바꾸면 방침과 메일 본문도 바꿔야 한다. */
     public static final Duration CODE_TTL = Duration.ofMinutes(10);
     static final Duration COOLDOWN = Duration.ofMinutes(1);
     static final Duration REQUEST_WINDOW = Duration.ofHours(1);

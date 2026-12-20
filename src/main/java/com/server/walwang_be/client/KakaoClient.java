@@ -6,7 +6,7 @@ import java.util.Optional;
  * 카카오 사용자 토큰으로 부르는 API (kapi.kakao.com).
  *
  * 두 호출 모두 사용자의 카카오 Access Token(Authorization: Bearer)만 쓰고 앱 키는 쓰지 않는다.
- * 카카오 토큰은 확인에만 쓰고 저장하지 않는다(처리방침 12-22판).
+ * 카카오 토큰은 확인에만 쓰고 저장하지 않는다(처리방침 12-24판).
  *
  * 테스트·카카오 앱 초대 전에는 이 인터페이스를 목으로 바꿔 끼운다.
  */
@@ -39,7 +39,7 @@ public interface KakaoClient {
 
         /**
          * 저장해도 되는 이메일. 카카오가 유효·인증 둘 다 true 라고 한 주소만 쓴다 —
-         * 처리방침 12-22판은 "유효한 이메일만" 받는다고 적었고, 아니면 고지 메일이 엉뚱한 곳으로 간다.
+         * 처리방침 12-24판은 "유효한 이메일만" 받는다고 적었고, 아니면 고지 메일이 엉뚱한 곳으로 간다.
          */
         public Optional<String> usableEmail() {
             if (email == null || email.isBlank() || !emailValid || !emailVerified) {

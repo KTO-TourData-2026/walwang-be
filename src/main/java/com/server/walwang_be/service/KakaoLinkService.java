@@ -77,7 +77,7 @@ public class KakaoLinkService {
     // ── 연동 (KAN-34) ─────────────────────────────────
 
     /**
-     * POST /user/me/social/kakao. 카카오 회원번호를 처음 받는 일이라 12/22 전에는 404.
+     * POST /user/me/social/kakao. 카카오 회원번호를 처음 받는 일이라 12/24 전에는 404.
      * 토큰 확인은 카카오 로그인과 같다(우리 앱 토큰인지 → 회원번호).
      */
     public void link(UUID userId, String kakaoAccessToken) {

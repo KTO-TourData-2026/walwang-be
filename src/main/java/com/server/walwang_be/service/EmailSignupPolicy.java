@@ -12,7 +12,7 @@ import java.time.format.DateTimeParseException;
 /**
  * 가입 방식 전환 시각 — 이메일 신규 가입 종료(KAN-36)와 카카오 로그인·가입 시작(KAN-33).
  *
- * 12-22판 약관 4조 2항: 회원가입은 카카오 계정으로 한다. 3항: 12/21까지 이메일로 가입한 회원은
+ * 12-24판 약관 4조 2항: 회원가입은 카카오 계정으로 한다. 3항: 12/23까지 이메일로 가입한 회원은
  * 이메일·비밀번호로 계속 로그인한다. 그래서 막는 것은 "새로 가입하는 길"뿐이다.
  *   - POST /user/email-verification/send (가입 인증 메일)
  *   - POST /user/signUp
@@ -21,7 +21,7 @@ import java.time.format.DateTimeParseException;
  * 플래그가 아니라 시각으로 둔다. 배포일과 시행일이 어긋나도 시행일 0시에 정확히 닫히고,
  * 누가 플래그를 켜는 것을 잊을 일이 없다.
  *
- * 카카오는 같은 시각에 열린다. 카카오 회원번호는 12-22판 처리방침·동의서에 처음 들어가는 항목이라
+ * 카카오는 같은 시각에 열린다. 카카오 회원번호는 12-24판 처리방침·동의서에 처음 들어가는 항목이라
  * 그 전에 받으면 처리방침에 없는 정보를 수집하게 된다. 코드가 시행일보다 먼저 배포되더라도
  * 카카오 API 는 이 시각 전까지 404로 닫혀 있다. 이메일이 닫히는 순간과 카카오가 열리는 순간이
  * 한 값이라 그 사이에 가입할 길이 없어지는 공백도 생기지 않는다.
@@ -73,7 +73,7 @@ public class EmailSignupPolicy {
     }
 
     /**
-     * 비밀번호 재설정(KAN-37)도 같은 시각에 열린다. 재설정 메일 발송은 12-22판 처리방침에서
+     * 비밀번호 재설정(KAN-37)도 같은 시각에 열린다. 재설정 메일 발송은 12-24판 처리방침에서
      * Resend 위탁 업무에 처음 들어간다 — 지금 시행 중인 판은 "인증 메일 발송"만 맡기고 있다.
      */
     public void requirePasswordResetOpen() {
@@ -91,7 +91,7 @@ public class EmailSignupPolicy {
             return OffsetDateTime.parse(value).toInstant();
         } catch (DateTimeParseException e) {
             throw new IllegalStateException(
-                    "signup.email-closes-at 형식이 잘못됐습니다. 예: 2026-12-22T00:00:00+09:00", e);
+                    "signup.email-closes-at 형식이 잘못됐습니다. 예: 2026-12-24T00:00:00+09:00", e);
         }
     }
 

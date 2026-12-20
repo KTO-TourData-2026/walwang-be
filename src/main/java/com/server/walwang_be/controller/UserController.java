@@ -89,7 +89,7 @@ public class UserController {
     /**
      * 가입 인증 코드 발송.
      * 가입됐거나 차단된 주소면 409(한 문장으로 답한다), 한도 초과면 429, 발송 실패면 503.
-     * 2026-12-22부터는 410(이메일 가입 종료).
+     * 2026-12-24부터는 410(이메일 가입 종료).
      */
     @PostMapping("/email-verification/send")
     public ResponseEntity<Void> sendVerificationCode(
@@ -107,7 +107,7 @@ public class UserController {
                 emailVerificationService.confirm(request.email(), request.code())));
     }
 
-    /** 인증 토큰이 없거나 이 주소의 것이 아니면 403. 2026-12-22부터는 410(이메일 가입 종료). */
+    /** 인증 토큰이 없거나 이 주소의 것이 아니면 403. 2026-12-24부터는 410(이메일 가입 종료). */
     @PostMapping("/signUp")
     public ResponseEntity<Void> signUp(@Valid @RequestBody SignUpRequest request) {
         userService.signUp(request);
@@ -116,7 +116,7 @@ public class UserController {
 
     /**
      * 비밀번호 재설정 코드 요청(이메일 회원). 가입 여부와 상관없이 200 — 없는 주소라도 같은 답이다.
-     * 한도 초과 429(주소 1분 1회·1시간 5회, IP 1시간 20회), 2026-12-22 전 404.
+     * 한도 초과 429(주소 1분 1회·1시간 5회, IP 1시간 20회), 2026-12-24 전 404.
      */
     @PostMapping("/password-reset/send")
     public ResponseEntity<Void> sendPasswordResetCode(
@@ -128,7 +128,7 @@ public class UserController {
 
     /**
      * 코드 확인 + 새 비밀번호. 성공하면 모든 기기에서 로그아웃되고 새 비밀번호로 다시 로그인한다.
-     * 코드 불일치·만료·횟수 초과 400, 2026-12-22 전 404.
+     * 코드 불일치·만료·횟수 초과 400, 2026-12-24 전 404.
      */
     @PostMapping("/password-reset/confirm")
     public ResponseEntity<Void> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
@@ -142,7 +142,7 @@ public class UserController {
      * LOGIN 이면 Authorization 헤더(access) + 본문 refreshToken, 처음 보는 카카오 계정이면
      * SIGNUP_REQUIRED + signupToken(10분).
      * 401 카카오 토큰 오류·다른 앱 토큰 / 409 같은 이메일의 이메일 회원 있음·가입 불가 계정
-     * / 503 카카오 장애 / 404 2026-12-22 전(아직 열지 않음)
+     * / 503 카카오 장애 / 404 2026-12-24 전(아직 열지 않음)
      */
     @PostMapping("/oauth/kakao")
     public ResponseEntity<KakaoLoginResponse> kakaoLogin(@Valid @RequestBody KakaoLoginRequest request) {
@@ -188,7 +188,7 @@ public class UserController {
     /**
      * 기존 이메일 회원 카카오 연동(KAN-34). 이후 카카오로도 로그인할 수 있다.
      * 400 카카오 전용 회원 / 401 카카오 토큰 오류 / 409 이미 연동됨·다른 회원에 연결된 카카오 계정
-     * / 503 카카오 장애 / 404 2026-12-22 전
+     * / 503 카카오 장애 / 404 2026-12-24 전
      */
     @PostMapping("/me/social/kakao")
     public ResponseEntity<Void> linkKakao(

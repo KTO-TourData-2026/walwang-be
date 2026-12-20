@@ -99,7 +99,7 @@ class ResendEmailSenderTest {
 
     @Test
     void 재설정_메일_본문의_유효시간은_Redis_TTL_과_같다() {
-        // 처리방침 12-22판 4조의 "10분". 바꾸려면 방침·템플릿·CODE_TTL 을 함께 바꿔야 한다.
+        // 처리방침 12-24판 4조의 "10분". 바꾸려면 방침·템플릿·CODE_TTL 을 함께 바꿔야 한다.
         ResendEmailSender sender = sender(properties(null, false));
         String minutes = PasswordResetRepository.CODE_TTL.toMinutes() + "분간";
 
