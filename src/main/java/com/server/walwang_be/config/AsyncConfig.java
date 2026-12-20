@@ -1,5 +1,6 @@
 package com.server.walwang_be.config;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -7,6 +8,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 오래 걸리는 작업을 요청 스레드 밖으로 뺀다.
@@ -17,6 +19,7 @@ import java.util.concurrent.Executor;
  * 발도장 풀은 없앴다 — 도장 생성이 리뷰 등록 트랜잭션 안에서 동기로 끝나
  * 요청 스레드 밖으로 나갈 일이 없어졌다.
  */
+@Slf4j
 @Configuration
 @EnableAsync
 @EnableScheduling
@@ -89,8 +92,18 @@ public class AsyncConfig {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(100);
         executor.setThreadNamePrefix("embedding-");
-        // 큐가 넘치면 그냥 버린다. 다음 리뷰가 들어오면 어차피 다시 갱신된다.
+        // 큐가 넘치면 0.5초 동안 한 번 더 넣어 보고, 그래도 안 되면 경고를 남기고 버린다 (KAN-93).
+        // 조용히 버리면 가게 설명이 낡은 채로 남는데 아무도 모른다. 다음 리뷰가 들어오면 다시 갱신된다.
+        // 기다리는 쪽은 커밋을 마친 요청 스레드라 길게 붙잡지 않는다.
         executor.setRejectedExecutionHandler((task, rejected) -> {
+            try {
+                if (rejected.getQueue().offer(task, 500, TimeUnit.MILLISECONDS)) {
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            log.warn("임베딩 갱신 대기열이 가득 차 이번 갱신을 건너뜁니다 (대기 {}건)", rejected.getQueue().size());
         });
         executor.initialize();
         return executor;
