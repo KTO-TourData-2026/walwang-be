@@ -50,7 +50,7 @@ class IdempotencyServiceTest {
 
     @Test
     void 첫_요청은_처리하고_응답을_24시간_보관한다() {
-        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any())).willReturn(true);
+        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any(java.time.Duration.class))).willReturn(true);
         UUID id = UUID.randomUUID();
 
         var response = service.execute(userId, "comment-create", "k1", CommentCreateResponse.class, () -> action(id));
@@ -62,7 +62,7 @@ class IdempotencyServiceTest {
     @Test
     void 같은_키로_다시_오면_처리하지_않고_첫_응답을_돌려준다() {
         UUID id = UUID.randomUUID();
-        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any())).willReturn(false);
+        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any(java.time.Duration.class))).willReturn(false);
         given(values.get(anyString())).willReturn("201\n{\"commentId\":\"" + id + "\"}");
 
         var response = service.execute(userId, "comment-create", "k1", CommentCreateResponse.class,
@@ -75,7 +75,7 @@ class IdempotencyServiceTest {
 
     @Test
     void 처리_중이면_409() {
-        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any())).willReturn(false);
+        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any(java.time.Duration.class))).willReturn(false);
         given(values.get(anyString())).willReturn(IdempotencyService.PENDING);
 
         assertThatThrownBy(() -> service.execute(userId, "comment-create", "k1", CommentCreateResponse.class,
@@ -85,7 +85,7 @@ class IdempotencyServiceTest {
 
     @Test
     void 실패하면_보관하지_않아_다시_시도할_수_있다() {
-        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any())).willReturn(true);
+        given(values.setIfAbsent(anyString(), eq(IdempotencyService.PENDING), any(java.time.Duration.class))).willReturn(true);
 
         assertThatThrownBy(() -> service.execute(userId, "comment-create", "k1", CommentCreateResponse.class,
                 () -> {
