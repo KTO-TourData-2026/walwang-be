@@ -3,6 +3,7 @@ package com.server.walwang_be.controller;
 import com.server.walwang_be.dto.AdminAccessLogRow;
 import com.server.walwang_be.dto.AdminPagination;
 import com.server.walwang_be.dto.AdminReportListItem;
+import com.server.walwang_be.dto.AdminReportedCommentListItem;
 import com.server.walwang_be.dto.AdminUserListItem;
 import com.server.walwang_be.entity.AccessAction;
 import com.server.walwang_be.security.AccessLogEnforcementInterceptor;
@@ -10,6 +11,7 @@ import com.server.walwang_be.security.AdminAuthenticationProvider;
 import com.server.walwang_be.security.AdminOperator;
 import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.AccessLogService;
+import com.server.walwang_be.service.AdminCommentModerationService;
 import com.server.walwang_be.service.AdminModerationService;
 import com.server.walwang_be.service.AdminRecomputeService;
 import com.server.walwang_be.service.AdminTerminationService;
@@ -63,6 +65,7 @@ public class AdminController {
     private final AdminUserService adminUserService;
     private final AdminTerminationService adminTerminationService;
     private final AdminModerationService adminModerationService;
+    private final AdminCommentModerationService adminCommentModerationService;
     private final AdminRecomputeService adminRecomputeService;
     private final AccessLogService accessLogService;
     private final ClientIpResolver clientIpResolver;
@@ -246,6 +249,76 @@ public class AdminController {
         redirect.addFlashAttribute("moderatedStore", applied.storeName());
         redirect.addFlashAttribute("moderatedCounted", applied.countedReviews());
         return "redirect:/admin/reports";
+    }
+
+    // ── 도장 댓글 신고 (KAN-47) ────────────────────────────────
+
+    @GetMapping("/comment-reports")
+    public String commentReports(@RequestParam(defaultValue = "0") int page,
+                                 HttpServletRequest request,
+                                 Authentication authentication,
+                                 Model model) {
+        int pageIndex = clampPage(page);
+        audit(request, authentication, AccessAction.VIEW_REPORTS, null,
+                "댓글 신고 목록 page=" + (pageIndex + 1));
+
+        Page<AdminReportedCommentListItem> reports = adminCommentModerationService.listReports(pageIndex);
+        model.addAttribute("title", "댓글 신고");
+        model.addAttribute("reports", reports.getContent());
+        model.addAttribute("temporaryMeasureDays", AdminModerationService.TEMPORARY_MEASURE.toDays());
+        model.addAttribute("pagination", AdminPagination.of(reports, target -> UriComponentsBuilder
+                .fromPath("/admin/comment-reports")
+                .queryParam("page", target)
+                .encode()
+                .toUriString()));
+        return "admin/comment-reports";
+    }
+
+    /** 신고된 댓글 상세. 댓글 본문이 나오므로 리뷰 상세와 같이 먼저 기록한다. */
+    @GetMapping("/comment-reports/{commentId}")
+    public String reportedComment(@PathVariable UUID commentId,
+                                  HttpServletRequest request,
+                                  Authentication authentication,
+                                  Model model) {
+        audit(request, authentication, AccessAction.VIEW_REPORTED_COMMENT, null,
+                "신고 댓글 상세(본문 포함) 댓글 " + commentId);
+
+        model.addAttribute("title", "신고 댓글");
+        model.addAttribute("comment", adminCommentModerationService.getReportedComment(commentId));
+        return "admin/reported-comment";
+    }
+
+    @PostMapping("/comment-reports/{commentId}/blind")
+    public String blindComment(@PathVariable UUID commentId,
+                               @RequestParam String reason,
+                               HttpServletRequest request,
+                               Authentication authentication,
+                               RedirectAttributes redirect) {
+        return applyCommentModeration(commentId, reason, request, authentication, redirect, true);
+    }
+
+    @PostMapping("/comment-reports/{commentId}/unblind")
+    public String unblindComment(@PathVariable UUID commentId,
+                                 @RequestParam String reason,
+                                 HttpServletRequest request,
+                                 Authentication authentication,
+                                 RedirectAttributes redirect) {
+        return applyCommentModeration(commentId, reason, request, authentication, redirect, false);
+    }
+
+    private String applyCommentModeration(UUID commentId, String reason, HttpServletRequest request,
+                                          Authentication authentication, RedirectAttributes redirect,
+                                          boolean blind) {
+        String operator = AdminOperator.require(authentication);
+        String ip = clientIpResolver.resolve(request);
+        if (blind) {
+            adminCommentModerationService.blind(commentId, reason, operator, ip);
+        } else {
+            adminCommentModerationService.unblind(commentId, reason, operator, ip);
+        }
+        AccessLogEnforcementInterceptor.markRecorded(request);
+        redirect.addFlashAttribute("moderated", (blind ? "블라인드" : "블라인드 해제") + " 처리했습니다.");
+        return "redirect:/admin/comment-reports";
     }
 
     // ── 점수 재집계 ───────────────────────────────────────────

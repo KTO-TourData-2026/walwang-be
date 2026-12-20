@@ -10,6 +10,7 @@ import com.server.walwang_be.security.JwtAuthenticationEntryPoint;
 import com.server.walwang_be.security.JwtProvider;
 import com.server.walwang_be.security.TotpVerifier;
 import com.server.walwang_be.service.AccessLogService;
+import com.server.walwang_be.service.AdminCommentModerationService;
 import com.server.walwang_be.service.AdminModerationService;
 import com.server.walwang_be.service.AdminRecomputeService;
 import com.server.walwang_be.service.AdminTerminationService;
@@ -93,6 +94,8 @@ abstract class AdminWebTestSupport {
     AdminTerminationService adminTerminationService;
     @MockitoBean
     AdminModerationService adminModerationService;
+    @MockitoBean
+    AdminCommentModerationService adminCommentModerationService;
     @MockitoBean
     AdminRecomputeService adminRecomputeService;
     @MockitoBean
