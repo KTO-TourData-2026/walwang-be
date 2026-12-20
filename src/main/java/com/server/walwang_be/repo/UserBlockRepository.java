@@ -2,6 +2,8 @@ package com.server.walwang_be.repo;
 
 import com.server.walwang_be.entity.UserBlock;
 import com.server.walwang_be.entity.UserBlockId;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,4 +22,12 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UserBlockI
                or (b.blocker.userId = :b and b.blocked.userId = :a)
             """)
     boolean existsBetween(@Param("a") UUID a, @Param("b") UUID b);
+
+    /** 내가 차단한 목록 (GET /user/me/blocks). 최근 차단 순, 차단한 회원 정보를 함께 읽는다. */
+    @Query("""
+            select b from UserBlock b join fetch b.blocked
+            where b.blocker.userId = :blockerId
+            order by b.createdAt desc, b.blocked.userId
+            """)
+    Slice<UserBlock> findBlocks(@Param("blockerId") UUID blockerId, Pageable pageable);
 }

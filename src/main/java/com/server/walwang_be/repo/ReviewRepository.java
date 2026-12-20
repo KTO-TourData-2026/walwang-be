@@ -28,6 +28,8 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
      * 응답에 작성자 닉네임이 들어가므로 user를 함께 가져온다 —
      * 안 그러면 리뷰 수만큼 추가 쿼리가 나간다(N+1).
      *
+     * 차단 관계(어느 쪽이 막았든)인 작성자의 리뷰는 빠진다(KAN-44). 비로그인이면 걸러지지 않는다.
+     *
      * tags는 컬렉션이라 여기에 넣지 않는다. 컬렉션을 fetch join 하면
      * 페이징이 DB가 아닌 메모리에서 일어나 버린다.
      */
@@ -37,6 +39,9 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
              where r.store.storeId = :storeId
                and r.blindStatus = :blindStatus
                and (r.verified = true or r.user.userId = :viewerId)
+               and not exists (select 1 from UserBlock b
+                                where (b.blocker.userId = :viewerId and b.blocked.userId = r.user.userId)
+                                   or (b.blocker.userId = r.user.userId and b.blocked.userId = :viewerId))
              order by r.createdAt desc
             """,
             countQuery = """
@@ -44,6 +49,9 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
              where r.store.storeId = :storeId
                and r.blindStatus = :blindStatus
                and (r.verified = true or r.user.userId = :viewerId)
+               and not exists (select 1 from UserBlock b
+                                where (b.blocker.userId = :viewerId and b.blocked.userId = r.user.userId)
+                                   or (b.blocker.userId = r.user.userId and b.blocked.userId = :viewerId))
             """)
     Page<Review> findVisibleByStore(@Param("storeId") UUID storeId,
                                     @Param("blindStatus") BlindStatus blindStatus,

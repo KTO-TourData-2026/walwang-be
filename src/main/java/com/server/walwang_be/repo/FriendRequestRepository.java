@@ -44,6 +44,15 @@ public interface FriendRequestRepository extends JpaRepository<FriendRequest, UU
     boolean existsByAddressee_UserIdAndStatusAndCreatedAtAfter(UUID addresseeId, FriendRequestStatus status,
                                                                Instant after);
 
+    /** 차단 (KAN-44). 두 사람 사이의 요청을 상태와 상관없이 모두 지운다 — 약관 제9조의2 5항. */
+    @Modifying
+    @Query("""
+            delete from FriendRequest r
+            where (r.requester.userId = :a and r.addressee.userId = :b)
+               or (r.requester.userId = :b and r.addressee.userId = :a)
+            """)
+    int deleteAllBetween(@Param("a") UUID a, @Param("b") UUID b);
+
     /**
      * 처리방침 4조: 거절·취소된 요청은 처리일로부터 30일 뒤 파기.
      * 수락된 요청은 수락할 때 바로 지운다(친구 관계로 전환) — 여기 걸릴 일이 없다.
