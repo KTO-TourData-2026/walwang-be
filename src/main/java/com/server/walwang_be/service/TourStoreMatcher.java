@@ -246,16 +246,39 @@ public class TourStoreMatcher {
      */
     private Optional<Scored> bySimilarity(String title, List<StoreRepository.NearbyStore> candidates) {
         String strippedTitle = forCompare(title);
+        String brand = normalize(strippedTitle);
 
         return candidates.stream()
-                .map(candidate -> new Scored(candidate,
-                        StoreNameMatcher.similarity(forCompare(candidate.getName()), strippedTitle)))
+                .map(candidate -> new Scored(candidate, sameBrandOtherBranch(brand, candidate.getName())
+                        ? 1.0
+                        : StoreNameMatcher.similarity(forCompare(candidate.getName()), strippedTitle)))
                 .filter(scored -> scored.similarity() >= SIMILARITY_THRESHOLD)
                 // 점수가 같으면 가까운 쪽이 맞을 확률이 높다.
                 // 동점을 그냥 두면 어느 쪽이 뽑힐지 실행마다 흔들린다.
                 .max(Comparator.comparingDouble(Scored::similarity)
                         .thenComparing(scored -> scored.store().getDistance(),
                                 Comparator.reverseOrder()));
+    }
+
+    /** 브랜드로 보기에 너무 짧으면 우연히 겹친 글자일 수 있다. */
+    static final int MIN_BRAND_LENGTH = 3;
+
+    /**
+     * 같은 브랜드인데 지점명만 다르게 적힌 경우 (전국 확대).
+     *
+     * 공사는 "메가커피 해운대점", 소상공인은 "메가커피해운대중동점"처럼 지점명을 서로 다르게 적는다.
+     * 성동구에서는 동네 이름 목록(StoreNameNormalizer.REGIONS)으로 걷어냈지만 전국의 지점명은
+     * 목록으로 다 담을 수 없다. 그래서 공사 쪽 브랜드(지점명 토큰을 뗀 것)로 우리 이름이 시작하고,
+     * 우리 이름이 "점"으로 끝나면(지점명이 붙어 있다는 뜻) 같은 곳으로 본다.
+     *
+     * 유사도 단계(30m)에서만 쓴다 — 같은 브랜드 다른 지점이 30m 안에 붙어 있을 일은 드물다.
+     */
+    static boolean sameBrandOtherBranch(String brand, String storeName) {
+        if (brand == null || brand.length() < MIN_BRAND_LENGTH) {
+            return false;
+        }
+        String name = normalize(storeName);
+        return name.length() > brand.length() && name.startsWith(brand) && name.endsWith("점");
     }
 
     /**

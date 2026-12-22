@@ -34,7 +34,23 @@ public class TourDataProvider {
 
     /** 공사 API 의 법정동 코드 한 쌍. 서울 "11" / 성동구 "200" 같은 형식이다. */
     public record Region(String regnCd, String signguCd) {
+
+        /**
+         * 공사 API 에 넘길 값. 세종만 다르다.
+         *
+         * 소상공인 데이터는 세종 시군구코드 36110 을 다른 지역처럼 36 / 110 으로 나눠 갖지만,
+         * 공사 API 는 세종을 시도코드 36110 하나로 받는다 — 36 + 110 으로 부르면 0건이다
+         * (ldongCode2 목록과 areaBasedList2 응답으로 2026-12-21 확인: 36110 → 17건).
+         */
+        Region forTourApi() {
+            if ("36".equals(regnCd)) {
+                return new Region(SEJONG_REGN_CD, null);
+            }
+            return this;
+        }
     }
+
+    static final String SEJONG_REGN_CD = "36110";
 
     /** 가게에 법정동 코드가 아직 없을 때(전국 적재 전) 부르는 지역. 지금까지 서비스하던 곳이다. */
     public static final Region SEONGDONG = new Region("11", "200");
@@ -57,9 +73,16 @@ public class TourDataProvider {
         return itemsByRegion.computeIfAbsent(region, this::fetch);
     }
 
-    /** 성동구 목록. 주변 관광지(NearbyPlaceFinder)가 아직 이 지역만 본다 — 전국 확대 작업에서 바꾼다. */
-    public List<Map<String, Object>> seongdongItems() {
-        return items(SEONGDONG);
+    /**
+     * 여러 지역의 전체 목록을 이어 붙인다. 같은 지역은 한 번만 넣는다.
+     * 주변 볼거리(NearbyPlaceFinder)가 코스 가게들의 지역을 넘겨 쓴다.
+     */
+    public List<Map<String, Object>> items(Collection<Region> regions) {
+        List<Map<String, Object>> all = new ArrayList<>();
+        for (Region region : new LinkedHashSet<>(regions)) {
+            all.addAll(items(region));
+        }
+        return all;
     }
 
     /**
@@ -84,8 +107,9 @@ public class TourDataProvider {
         try {
             List<Map<String, Object>> all = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES; page++) {
+                Region call = region.forTourApi();
                 TourApiClient.TourResponse response = tourApiClient
-                        .areaBasedList(region.regnCd(), region.signguCd(), null, PAGE_SIZE, page);
+                        .areaBasedList(call.regnCd(), call.signguCd(), null, PAGE_SIZE, page);
                 all.addAll(response.items());
                 if (response.items().size() < PAGE_SIZE || all.size() >= response.totalCount()) {
                     return all;
