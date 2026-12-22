@@ -139,8 +139,11 @@ public class ReviewService {
         }
 
         // 같은 영수증 재사용 차단 (KAN-52). 지문(4개 값의 해시)이나 같은 사진이 이미 리뷰에 쓰였으면 막는다.
-        // OCR 이 4개 값을 아직 주지 않으면 지문은 없고 사진 해시만 본다.
-        String fingerprint = ReceiptFingerprints.of(ocr.fields()).orElse(null);
+        // 지문은 AI 가 만들어 보낸다. 4개 중 하나라도 못 읽어 지문이 없으면 사진 해시만 본다.
+        // (예전 규약대로 4개 값이 오면 서버가 직접 만든다 — 지금 AI 는 보내지 않는다.)
+        String fingerprint = ReceiptFingerprints.fromAi(ocr.fingerprint())
+                .or(() -> ReceiptFingerprints.of(ocr.fields()))
+                .orElse(null);
         String imageHash = imageHash(receipt);
         if ((fingerprint != null && receiptFingerprintRepository.existsById(fingerprint))
                 || (imageHash != null && receiptFingerprintRepository.existsByImageHash(imageHash))) {

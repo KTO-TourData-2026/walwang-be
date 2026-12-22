@@ -27,10 +27,18 @@ public interface ReceiptOcrClient {
     /**
      * @param fields 영수증 지문용 4개 값 (KAN-52). AI 가 아직 주지 않으면 null 이고, 그때는 지문 검사를 건너뛴다
      */
-    record OcrResult(String matchedName, double similarity, ReceiptFields fields) {
+    /**
+     * @param fingerprint AI 가 만든 영수증 지문 (사업자등록번호·거래일시·승인번호·결제 금액의 해시).
+     *                    4개 중 하나라도 못 읽으면 AI 가 null 을 보낸다
+     */
+    record OcrResult(String matchedName, double similarity, ReceiptFields fields, String fingerprint) {
+
+        public OcrResult(String matchedName, double similarity, ReceiptFields fields) {
+            this(matchedName, similarity, fields, null);
+        }
 
         public OcrResult(String matchedName, double similarity) {
-            this(matchedName, similarity, null);
+            this(matchedName, similarity, null, null);
         }
     }
 

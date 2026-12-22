@@ -63,7 +63,7 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
             }
             ReceiptFields fields = new ReceiptFields(response.businessNumber(), response.transactedAt(),
                     response.approvalNumber(), response.totalAmount());
-            return new OcrResult(response.matchedName(), response.similarity(), fields);
+            return new OcrResult(response.matchedName(), response.similarity(), fields, response.fingerprint());
 
         } catch (OcrUnreadableException | OcrUnavailableException e) {
             throw e;
@@ -96,7 +96,10 @@ public class AiReceiptOcrClient implements ReceiptOcrClient {
     private record Response(
             @JsonProperty("matched_name") String matchedName,
             @JsonProperty("similarity") double similarity,
-            // 영수증 지문 재료 (KAN-52). AI 가 아직 보내지 않으면 null 이다.
+            // 영수증 지문 (KAN-52). AI 가 4개 값의 해시를 만들어 보낸다 — 원래 값은 개인정보라 AI 밖으로 나오지 않는다.
+            // 4개 중 하나라도 못 읽으면 null. 사진 해시(image_hash)도 오지만 읽지 않는다 — 서버가 같은 바이트로 직접 계산한다.
+            @JsonProperty("fingerprint") String fingerprint,
+            // 예전 규약의 지문 재료. AI 가 보내지 않으면 null 이다.
             @JsonProperty("business_number") String businessNumber,
             @JsonProperty("transacted_at") String transactedAt,
             @JsonProperty("approval_number") String approvalNumber,

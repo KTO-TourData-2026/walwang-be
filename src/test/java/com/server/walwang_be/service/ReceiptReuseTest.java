@@ -111,6 +111,30 @@ class ReceiptReuseTest {
     }
 
     @Test
+    void AI가_보낸_지문을_그대로_쓰고_같은_지문이면_막는다() {
+        String aiFingerprint = "AB".repeat(32);
+        given(ocrClient.verify(any(), eq(storeId), any()))
+                .willReturn(new ReceiptOcrClient.OcrResult("멍카페", 0.95, null, aiFingerprint));
+
+        ReceiptVerifyResponse first = reviewService.verifyReceipt(userId, storeId, receipt, false);
+        assertThat(first.verified()).isTrue();
+        // 대문자로 와도 소문자로 다듬어 저장한다
+        verify(receiptTokenRepository).save(eq(first.receiptToken()), eq(userId), eq(storeId),
+                eq("ab".repeat(32)), eq(ReceiptFingerprints.imageHash(new byte[]{9, 9})));
+
+        given(fingerprintRepository.existsById("ab".repeat(32))).willReturn(true);
+        assertThat(reviewService.verifyReceipt(userId, storeId, receipt, false).reason()).isEqualTo("ALREADY_USED");
+    }
+
+    @Test
+    void AI_지문이_64자_16진수가_아니면_버리고_사진_해시만_본다() {
+        assertThat(ReceiptFingerprints.fromAi("not-a-hash")).isEmpty();
+        assertThat(ReceiptFingerprints.fromAi("a".repeat(63))).isEmpty();
+        assertThat(ReceiptFingerprints.fromAi(null)).isEmpty();
+        assertThat(ReceiptFingerprints.fromAi(" " + "0f".repeat(32) + " ")).contains("0f".repeat(32));
+    }
+
+    @Test
     void 지문은_표기가_달라도_같은_영수증이면_같다() {
         var other = new ReceiptOcrClient.ReceiptFields("1234567890", "20261220 1305", "AB1234", "12000");
         assertThat(ReceiptFingerprints.of(other)).isEqualTo(ReceiptFingerprints.of(fields));

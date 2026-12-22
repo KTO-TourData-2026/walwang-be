@@ -6,8 +6,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -39,7 +41,7 @@ public class AiTagParseClient implements TagParseClient {
                         throw new UnparseableException("문장에서 태그를 찾지 못했습니다.");
                     })
                     .body(Response.class);
-            return response == null || response.tags() == null ? List.of() : response.tags();
+            return response == null || response.tags() == null ? List.of() : codes(response.tags());
         } catch (UnparseableException e) {
             throw e;
         } catch (RestClientException e) {
@@ -49,6 +51,27 @@ public class AiTagParseClient implements TagParseClient {
         }
     }
 
-    record Response(List<String> tags) {
+    /**
+     * 태그 하나는 { "code": "QUIET", "score": 0.82 } 모양이다 (점수 높은 순, 최대 5개).
+     * 예전 규약인 문자열 배열 ["QUIET"]도 그대로 읽는다. 점수는 쓰지 않고 AI 가 준 순서만 지킨다.
+     */
+    static List<String> codes(List<JsonNode> tags) {
+        List<String> codes = new ArrayList<>(tags.size());
+        for (JsonNode tag : tags) {
+            if (tag == null || tag.isNull()) {
+                continue;
+            }
+            if (tag.isObject()) {
+                if (tag.has("code") && !tag.get("code").isNull()) {
+                    codes.add(tag.get("code").asString());
+                }
+            } else {
+                codes.add(tag.asString());
+            }
+        }
+        return codes;
+    }
+
+    record Response(List<JsonNode> tags) {
     }
 }

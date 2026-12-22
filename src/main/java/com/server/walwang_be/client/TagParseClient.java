@@ -11,7 +11,7 @@ import java.util.List;
  * AI 서버 규약 (AI팀 전달용):
  *   POST {ai.base-url}/internal/search/parse
  *   요청  { "query": "조용하고 마당 넓은 카페" }        // 최대 100자
- *   응답  200 { "tags": ["NOT_CROWDED", "WIDE_YARD"] }  // StoreTag 코드, 없으면 []
+ *   응답  200 { "tags": [ { "code": "NOT_CROWDED", "score": 0.82 } ] }  // StoreTag 코드, 점수 높은 순 최대 5개, 없으면 []
  *         422 해석 실패 / 그 밖의 오류·5초 초과는 장애로 본다
  */
 public interface TagParseClient {
