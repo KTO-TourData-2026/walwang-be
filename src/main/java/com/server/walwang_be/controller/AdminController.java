@@ -13,6 +13,7 @@ import com.server.walwang_be.security.AdminOperator;
 import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.AccessLogService;
 import com.server.walwang_be.service.AdminCommentModerationService;
+import com.server.walwang_be.service.AdminHeldReviewService;
 import com.server.walwang_be.service.AdminModerationService;
 import com.server.walwang_be.service.AdminRecomputeService;
 import com.server.walwang_be.service.AdminTerminationService;
@@ -67,6 +68,7 @@ public class AdminController {
     private final AdminTerminationService adminTerminationService;
     private final AdminModerationService adminModerationService;
     private final AdminCommentModerationService adminCommentModerationService;
+    private final AdminHeldReviewService adminHeldReviewService;
     private final AdminRecomputeService adminRecomputeService;
     private final AccessLogService accessLogService;
     private final ClientIpResolver clientIpResolver;
@@ -251,6 +253,77 @@ public class AdminController {
         redirect.addFlashAttribute("moderatedStore", applied.storeName());
         redirect.addFlashAttribute("moderatedCounted", applied.countedReviews());
         return "redirect:/admin/reports";
+    }
+
+    // ── 의심 리뷰 (KAN-80) ─────────────────────────────────────
+
+    /** 보류된 리뷰 목록. 본문·사진은 상세에서만 보여준다. 오래된 것부터. */
+    @GetMapping("/held-reviews")
+    public String heldReviews(@RequestParam(defaultValue = "0") int page,
+                              HttpServletRequest request,
+                              Authentication authentication,
+                              Model model) {
+        int pageIndex = clampPage(page);
+        audit(request, authentication, AccessAction.VIEW_HELD_REVIEWS, null,
+                "의심 리뷰 목록 page=" + (pageIndex + 1));
+
+        Page<AdminHeldReviewService.ListItem> held = adminHeldReviewService.list(pageIndex);
+        model.addAttribute("title", "의심 리뷰");
+        model.addAttribute("reviews", held.getContent());
+        model.addAttribute("pagination", AdminPagination.of(held, target -> UriComponentsBuilder
+                .fromPath("/admin/held-reviews")
+                .queryParam("page", target)
+                .encode()
+                .toUriString()));
+        return "admin/held-reviews";
+    }
+
+    /** 보류된 리뷰 상세. 본문·사진이 나오므로 신고 리뷰 상세와 같이 기록한다. */
+    @GetMapping("/held-reviews/{reviewId}")
+    public String heldReview(@PathVariable UUID reviewId,
+                             HttpServletRequest request,
+                             Authentication authentication,
+                             Model model) {
+        audit(request, authentication, AccessAction.VIEW_HELD_REVIEW, null,
+                "의심 리뷰 상세(본문·사진 포함) 리뷰 " + reviewId);
+
+        model.addAttribute("title", "의심 리뷰");
+        model.addAttribute("review", adminHeldReviewService.get(reviewId));
+        return "admin/held-review";
+    }
+
+    @PostMapping("/held-reviews/{reviewId}/approve")
+    public String approveHeldReview(@PathVariable UUID reviewId,
+                                    @RequestParam String reason,
+                                    HttpServletRequest request,
+                                    Authentication authentication,
+                                    RedirectAttributes redirect) {
+        return applyHeld(reviewId, reason, request, authentication, redirect, true);
+    }
+
+    @PostMapping("/held-reviews/{reviewId}/blind")
+    public String blindHeldReview(@PathVariable UUID reviewId,
+                                  @RequestParam String reason,
+                                  HttpServletRequest request,
+                                  Authentication authentication,
+                                  RedirectAttributes redirect) {
+        return applyHeld(reviewId, reason, request, authentication, redirect, false);
+    }
+
+    private String applyHeld(UUID reviewId, String reason, HttpServletRequest request,
+                             Authentication authentication, RedirectAttributes redirect, boolean approve) {
+        String operator = AdminOperator.require(authentication);
+        String ip = clientIpResolver.resolve(request);
+
+        AdminModerationService.Applied applied = approve
+                ? adminHeldReviewService.approve(reviewId, reason, operator, ip)
+                : adminHeldReviewService.blind(reviewId, reason, operator, ip);
+        AccessLogEnforcementInterceptor.markRecorded(request);
+
+        redirect.addFlashAttribute("moderated", (approve ? "승인" : "블라인드") + " 처리했습니다.");
+        redirect.addFlashAttribute("moderatedStore", applied.storeName());
+        redirect.addFlashAttribute("moderatedCounted", applied.countedReviews());
+        return "redirect:/admin/held-reviews";
     }
 
     // ── 도장 댓글 신고 (KAN-47) ────────────────────────────────

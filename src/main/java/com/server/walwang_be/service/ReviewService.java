@@ -9,6 +9,7 @@ import com.server.walwang_be.dto.ReviewCreateRequest;
 import com.server.walwang_be.dto.ReviewCreateResponse;
 import com.server.walwang_be.dto.SizeStatusResponse;
 import com.server.walwang_be.dto.StoreStatusSummary;
+import com.server.walwang_be.entity.AvailabilityStatus;
 import com.server.walwang_be.entity.BlindStatus;
 import com.server.walwang_be.entity.DogSize;
 import com.server.walwang_be.entity.Passport;
@@ -30,6 +31,7 @@ import com.server.walwang_be.repo.StoreSizeStatusRepository;
 import com.server.walwang_be.repo.StoreTagCountRepository;
 import com.server.walwang_be.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -52,6 +56,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReviewService {
@@ -168,6 +173,10 @@ public class ReviewService {
         if (!rateLimiter.tryAcquire("review-create", userId.toString(), REVIEW_CREATE_LIMIT, Duration.ofHours(1))) {
             throw new RateLimitExceededException("리뷰를 너무 많이 쓰고 있습니다. 잠시 후 다시 시도해 주세요.");
         }
+        // 같은 가게 하루 1회 (KAN-55). 영수증 토큰을 쓰거나 사진을 올리기 전에 먼저 끊는다 —
+        // 저장 단계에서 한 번 더 본다(동시에 두 요청이 온 경우).
+        requireFirstReviewToday(userId, request.storeId());
+
         // 시연 모드는 영수증을 받지 않는다. 가보지 않은 가게에도 쓸 수 있다는 뜻이라
         // 아래에서 verified=false로 남겨 실제 데이터와 갈라 둔다.
         // 거절당한 방문도 영수증을 요구하지 않는다 — 결제를 못 했으니 낼 영수증이 없다.
@@ -242,8 +251,9 @@ public class ReviewService {
         // 1단계에서 읽은 가게는 트랜잭션 밖 객체라 다시 읽는다. 재집계·여권이 이 트랜잭션의 가게를 써야 한다.
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
+        requireFirstReviewToday(userId, storeId);
         User user = userRepository.getReferenceById(userId);
-        Review review = reviewRepository.save(Review.builder()
+        Review review = Review.builder()
                 .user(user)
                 .store(store)
                 .dogAllowed(request.dogAllowed())
@@ -257,7 +267,18 @@ public class ReviewService {
                 // 거절을 증명할 수단이 구조적으로 없고, 빼면 "불가" 정보가 영영 쌓이지 않는다.
                 // 허위 거절 리뷰는 신고와 재가입 차단으로 대응한다.
                 .verified(!demo)
-                .build());
+                .build();
+
+        // 의심 리뷰 보류 (KAN-78·79). 집계에 들어가는 실제 거절 리뷰만 본다 — 시연 리뷰는 원래 집계 밖이다.
+        // 보류된 리뷰는 아래 재집계에서 저절로 빠진다(재집계는 NORMAL 만 센다).
+        if (!demo && !request.dogAllowed()) {
+            List<ReviewHoldRules.Reason> reasons = holdReasons(userId, storeId, request.dogSize());
+            if (!reasons.isEmpty()) {
+                review.hold(ReviewHoldRules.encode(reasons));
+                log.info("리뷰 보류: storeId={} reasons={}", storeId, ReviewHoldRules.encode(reasons));
+            }
+        }
+        review = reviewRepository.save(review);
 
         reviewRepository.flush();
 
@@ -295,6 +316,59 @@ public class ReviewService {
     }
 
     private record SavedReview(UUID reviewId, UUID passportId) {
+    }
+
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+    /**
+     * 같은 가게 하루 1회 (KAN-55). "하루"는 한국 시간 0시 기준이다.
+     * 남아 있는 리뷰만 센다 — 오늘 쓴 리뷰를 지웠으면 다시 쓸 수 있다. 블라인드·보류된 것도 센다.
+     */
+    private void requireFirstReviewToday(UUID userId, UUID storeId) {
+        Instant startOfToday = LocalDate.now(KST).atStartOfDay(KST).toInstant();
+        if (reviewRepository.existsByUser_UserIdAndStore_StoreIdAndCreatedAtGreaterThanEqual(
+                userId, storeId, startOfToday)) {
+            throw new IllegalStateException("같은 가게에는 하루에 한 번만 리뷰를 쓸 수 있습니다.");
+        }
+    }
+
+    /** 이번 거절 리뷰가 걸리는 의심 규칙. 저장 전에 부르므로 센 값에 이번 리뷰는 들어 있지 않다. */
+    private List<ReviewHoldRules.Reason> holdReasons(UUID userId, UUID storeId, DogSize dogSize) {
+        Instant now = Instant.now();
+        return ReviewHoldRules.evaluate(
+                flipsToImpossible(storeId, dogSize, now),
+                reviewRepository.countRecentRejectionsAtStore(storeId, userId, now.minus(ReviewHoldRules.STORE_WINDOW)),
+                reviewRepository.countRecentRejectionsByUser(userId, storeId, now.minus(ReviewHoldRules.USER_WINDOW)));
+    }
+
+    /**
+     * 이번 거절 리뷰가 들어가면 이 크기의 판정이 IMPOSSIBLE 로 바뀌는지.
+     * 재집계(recompute)와 같은 리뷰·같은 가중치로 지금 판정과 넣은 뒤 판정을 계산해 견준다.
+     * 저장된 store_size_status 는 낡았을 수 있어 쓰지 않는다.
+     */
+    private boolean flipsToImpossible(UUID storeId, DogSize dogSize, Instant now) {
+        double possibleScore = 0;
+        double impossibleScore = 0;
+        int possibleCount = 0;
+        int impossibleCount = 0;
+        for (Review review : reviewRepository.findByStore_StoreIdAndDemoAndVerifiedTrueAndBlindStatus(
+                storeId, false, BlindStatus.NORMAL)) {
+            if (review.getDogSize() != dogSize) {
+                continue;
+            }
+            double weight = weight(review.getCreatedAt(), now);
+            if (review.isDogAllowed()) {
+                possibleScore += weight;
+                possibleCount++;
+            } else {
+                impossibleScore += weight;
+                impossibleCount++;
+            }
+        }
+        AvailabilityStatus before = AvailabilityStatus.of(possibleScore, impossibleScore, possibleCount, impossibleCount);
+        AvailabilityStatus after = AvailabilityStatus.of(
+                possibleScore, impossibleScore + weight(now, now), possibleCount, impossibleCount + 1);
+        return before != AvailabilityStatus.IMPOSSIBLE && after == AvailabilityStatus.IMPOSSIBLE;
     }
 
     /** 내 리뷰 삭제. 남의 리뷰는 존재를 알려주지 않고 403으로 끊는다. */

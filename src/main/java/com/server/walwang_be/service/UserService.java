@@ -47,6 +47,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserService {
 
+    /**
+     * 내 화면에서 보이는 리뷰 상태. 보류(HELD, KAN-79)된 리뷰도 작성자 본인에게는 평소처럼 보인다 —
+     * 보류됐다는 사실을 알리지 않는다. 남의 화면·집계에서만 빠진다.
+     */
+    private static final java.util.List<BlindStatus> OWN_VISIBLE = java.util.List.of(BlindStatus.NORMAL, BlindStatus.HELD);
+
     /** 이메일이 없는 경우와 비밀번호가 틀린 경우를 같은 문장으로 답한다 — 가입 여부를 알려주지 않는다. */
     static final String LOGIN_FAILED = "이메일 또는 비밀번호가 올바르지 않습니다.";
     static final String LOGIN_LOCKED = "로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도해 주세요.";
@@ -84,7 +90,7 @@ public class UserService {
                 .orElseThrow(() -> new BadCredentialsException("존재하지 않는 사용자입니다."));
 
         return UserProfileResponse.of(user,
-                reviewRepository.countByUser_UserIdAndBlindStatus(userId, BlindStatus.NORMAL),
+                reviewRepository.countByUser_UserIdAndBlindStatusIn(userId, OWN_VISIBLE),
                 passportRepository.countByUser_UserId(userId),
                 savedStoreRepository.countByUser_UserIdAndDemo(userId, demo),
                 friendshipRepository.countByUser_UserId(userId),
@@ -114,8 +120,8 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<MyReviewResponse> findMyReviews(UUID userId, int page, int size, boolean demo) {
         return reviewRepository
-                .findByUser_UserIdAndBlindStatusOrderByCreatedAtDesc(
-                        userId, BlindStatus.NORMAL, PageRequest.of(page, size))
+                .findByUser_UserIdAndBlindStatusInOrderByCreatedAtDesc(
+                        userId, OWN_VISIBLE, PageRequest.of(page, size))
                 .map(review -> MyReviewResponse.from(review, demo))
                 .getContent();
     }
