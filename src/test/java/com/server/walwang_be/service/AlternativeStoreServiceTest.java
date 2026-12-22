@@ -87,7 +87,8 @@ class AlternativeStoreServiceTest {
     @BeforeEach
     void setUp() {
         tourVerifier = new TourVerifier(
-                new TourDataProvider(tourApiClient), new TourStoreMatcher(storeRepository), storeRepository);
+                new TourDataProvider(tourApiClient), new TourStoreMatcher(storeRepository), storeRepository,
+                org.mockito.Mockito.mock(com.server.walwang_be.repo.StorePetInfoRepository.class));
         service = new AlternativeStoreService(storeRepository, tourVerifier,
                 new StoreCandidates(storeSizeStatusRepository, storeTagCountRepository));
 

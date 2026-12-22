@@ -28,16 +28,17 @@ public record StoreDetailResponse(
         List<SizeStatusResponse> sizeStatus,
         List<String> thumbnailUrls,
         /**
-         * 한국관광공사 반려동물 동반 목록에 이름이 오른 곳인지. 상세 화면 배지에 쓴다.
+         * 공공데이터(한국관광공사 API 또는 적재한 store_pet_info)에서 반려동물 동반이 확인된 곳인지.
+         * 상세 화면 배지에 쓴다.
          *
-         * false는 두 가지를 함께 담는다 — 목록에 없거나, 공사 API 조회에 실패해
+         * false는 두 가지를 함께 담는다 — 어느 목록에도 없거나, 공사 API 조회에 실패해
          * 확인하지 못한 경우다. 둘을 구분해야 하면 별도 필드가 필요하다.
          */
         boolean petVerified,
         /**
          * petVerified 의 출처. 앱이 배지 옆에 출처를 표기할 때 쓴다(KAN-51).
-         * 지금은 공사 데이터뿐이라 petVerified=true 면 SOURCE_KTO, false 면 null 이다.
-         * 동반 데이터 소스를 늘리면(비API 작업 6장) 값이 늘어난다.
+         * petVerified=true 면 store_pet_info 의 source(예: "한국문화정보원", KAN-89) 또는 SOURCE_KTO,
+         * false 면 null 이다. 앱은 null 이 아닌 값을 그대로 표기한다.
          */
         String petInfoSource
 ) {

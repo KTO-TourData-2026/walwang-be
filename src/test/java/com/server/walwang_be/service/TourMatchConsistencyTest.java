@@ -125,7 +125,8 @@ class TourMatchConsistencyTest {
 
         TourStoreMatcher matcher = new TourStoreMatcher(storeRepository);
         TourDataProvider provider = new TourDataProvider(tourApiClient);
-        verifier = new TourVerifier(provider, matcher, storeRepository);
+        verifier = new TourVerifier(provider, matcher, storeRepository,
+                org.mockito.Mockito.mock(com.server.walwang_be.repo.StorePetInfoRepository.class));
 
         // 기준: 성동구 전체 항목 × 전체 가게를 한 번에.
         reference = matcher.matchAll(provider.seongdongPoints(), stores).matched().values().stream()

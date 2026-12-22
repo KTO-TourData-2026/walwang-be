@@ -16,6 +16,7 @@ import com.server.walwang_be.repo.ReviewRepository;
 import com.server.walwang_be.repo.SavedStoreRepository;
 import com.server.walwang_be.repo.StoreRepository;
 import com.server.walwang_be.repo.StoreSizeStatusRepository;
+import com.server.walwang_be.repo.StorePetInfoRepository;
 import com.server.walwang_be.repo.StoreTagCountRepository;
 import com.server.walwang_be.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class StoreService {
     private final ReviewRepository reviewRepository;
     private final SavedStoreRepository savedStoreRepository;
     private final UserRepository userRepository;
+    private final StorePetInfoRepository storePetInfoRepository;
 
     /**
      * 가게명 부분 일치 검색.
@@ -150,9 +152,28 @@ public class StoreService {
                 .filter(Objects::nonNull)
                 .toList();
 
-        boolean petVerified = petVerified(store);
+        PetInfo pet = petInfo(store);
         return StoreDetailResponse.of(store, tags, sizeStatus, lastVerifiedAt, thumbnailUrls, demo,
-                petVerified, petVerified ? StoreDetailResponse.SOURCE_KTO : null);
+                pet.verified(), pet.source());
+    }
+
+    private record PetInfo(boolean verified, String source) {
+    }
+
+    /**
+     * 반려동물 동반 배지와 그 출처 (KAN-89).
+     *
+     * 미리 적재한 데이터(store_pet_info)를 먼저 본다 — 키 하나로 끝나는 조회라
+     * 여기서 확인되면 공사 API(최대 수 초)를 부르지 않는다. 없을 때만 공사 목록을 확인한다.
+     * 두 곳에 다 있는 가게는 적재 데이터의 출처가 나간다.
+     */
+    private PetInfo petInfo(Store store) {
+        return storePetInfoRepository.findSourceByStoreId(store.getStoreId())
+                .map(source -> new PetInfo(true, source))
+                .orElseGet(() -> {
+                    boolean kto = petVerified(store);
+                    return new PetInfo(kto, kto ? StoreDetailResponse.SOURCE_KTO : null);
+                });
     }
 
     /**

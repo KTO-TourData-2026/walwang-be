@@ -1,6 +1,7 @@
 package com.server.walwang_be.service;
 
 import com.server.walwang_be.entity.Store;
+import com.server.walwang_be.repo.StorePetInfoRepository;
 import com.server.walwang_be.repo.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ public class TourVerifier {
     private final TourDataProvider tourDataProvider;
     private final TourStoreMatcher matcher;
     private final StoreRepository storeRepository;
+    private final StorePetInfoRepository storePetInfoRepository;
 
     /**
      * 판정에 쓸 공사 지점의 반경. 반경 안 가게에 붙을 수 있는 지점은
@@ -65,11 +67,16 @@ public class TourVerifier {
         List<Store> inRadius = pool.stream()
                 .filter(store -> GeoDistance.between(lat, lng, store.getLat(), store.getLng()) <= radius)
                 .toList();
-        Set<UUID> verified = verifiedNear(pool, lat, lng, matchPointRadius(radius));
+        Set<UUID> verified = new LinkedHashSet<>(verifiedNear(pool, lat, lng, matchPointRadius(radius)));
+        int tourMatched = verified.size();
+        // 적재한 동반 데이터(한국문화정보원 등, KAN-89)로 확인된 가게도 같은 자격을 준다.
+        // 지도 핀·코스 후보·대안이 공사 목록에만 기대면 새 데이터가 상세 배지에만 나오고 지도에는 안 뜬다.
+        // 공사 API 가 실패해도 이쪽은 DB 라 그대로 나온다.
+        verified.addAll(storePetInfoRepository.findStoreIdsWithin(lat, lng, radius));
 
-        log.info("공사 매칭 범위: 반경 {}m, 후보 {}건(읽기 {}ms) 중 반경 안 {}건, 매칭 {}건 (전체 {}ms)",
+        log.info("동반 확인 범위: 반경 {}m, 후보 {}건(읽기 {}ms) 중 반경 안 {}건, 공사 매칭 {}건 + 적재 데이터 {}건 (전체 {}ms)",
                 radius, pool.size(), loadedAt - startedAt, inRadius.size(),
-                verified.size(), System.currentTimeMillis() - startedAt);
+                tourMatched, verified.size() - tourMatched, System.currentTimeMillis() - startedAt);
         return new Scope(inRadius, verified, pool.size());
     }
 
@@ -135,7 +142,8 @@ public class TourVerifier {
 
     /**
      * @param stores   중심에서 반경 안의 가게(가까운 순 보장 없음)
-     * @param verified 그중 공사 목록에 오른 가게 id. 반경 밖 후보의 id 도 섞여 있을 수 있다
+     * @param verified 그중 동반이 확인된 가게 id — 공사 목록 매칭 + 적재 데이터(store_pet_info).
+     *                 반경 밖 후보의 id 도 섞여 있을 수 있다
      * @param poolSize 매칭에 쓴 후보 수(radius + 600m). 로그·점검용
      */
     public record Scope(List<Store> stores, Set<UUID> verified, int poolSize) {

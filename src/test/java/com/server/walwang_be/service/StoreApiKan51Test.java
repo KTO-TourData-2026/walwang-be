@@ -7,6 +7,7 @@ import com.server.walwang_be.entity.Store;
 import com.server.walwang_be.repo.ReviewRepository;
 import com.server.walwang_be.repo.SavedStoreRepository;
 import com.server.walwang_be.repo.StoreRepository;
+import com.server.walwang_be.repo.StorePetInfoRepository;
 import com.server.walwang_be.repo.StoreSizeStatusRepository;
 import com.server.walwang_be.repo.StoreTagCountRepository;
 import com.server.walwang_be.repo.UserRepository;
@@ -27,6 +28,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -114,6 +116,32 @@ class StoreApiKan51Test {
         assertThat(detail.petInfoSource()).isNull();
     }
 
+    @Test
+    void 적재한_동반_정보가_있으면_그_출처를_주고_공사_API는_부르지_않는다() {
+        Store store = store("가게", 0);
+        Fixture fixture = new Fixture(store, false);
+        given(fixture.petInfoRepository.findSourceByStoreId(store.getStoreId()))
+                .willReturn(Optional.of("한국문화정보원"));
+
+        StoreDetailResponse detail = fixture.service.findDetail(store.getStoreId(), false, null);
+
+        assertThat(detail.petVerified()).isTrue();
+        assertThat(detail.petInfoSource()).isEqualTo("한국문화정보원");
+        verify(fixture.tourVerifier, never()).within(anyDouble(), anyDouble(), anyInt());
+    }
+
+    @Test
+    void 적재한_동반_정보가_없으면_공사_목록으로_확인한다() {
+        Store store = store("가게", 0);
+        Fixture fixture = new Fixture(store, true);
+        given(fixture.petInfoRepository.findSourceByStoreId(store.getStoreId())).willReturn(Optional.empty());
+
+        StoreDetailResponse detail = fixture.service.findDetail(store.getStoreId(), false, null);
+
+        assertThat(detail.petVerified()).isTrue();
+        assertThat(detail.petInfoSource()).isEqualTo("한국관광공사");
+    }
+
     // ── GET /stores/search 검색어 ────────────────────────────
 
     @Test
@@ -142,6 +170,7 @@ class StoreApiKan51Test {
         final StoreSizeStatusRepository statusRepository = mock(StoreSizeStatusRepository.class);
         final StoreTagCountRepository tagRepository = mock(StoreTagCountRepository.class);
         final ReviewRepository reviewRepository = mock(ReviewRepository.class);
+        final StorePetInfoRepository petInfoRepository = mock(StorePetInfoRepository.class);
         final StoreService service;
 
         Fixture(Store store, boolean petVerified) {
@@ -155,7 +184,8 @@ class StoreApiKan51Test {
             given(tourVerifier.within(anyDouble(), anyDouble(), anyInt())).willReturn(new TourVerifier.Scope(
                     List.of(store), petVerified ? Set.of(store.getStoreId()) : Set.of(), 1));
             service = new StoreService(storeRepository, tourVerifier, statusRepository, tagRepository,
-                    reviewRepository, mock(SavedStoreRepository.class), mock(UserRepository.class));
+                    reviewRepository, mock(SavedStoreRepository.class), mock(UserRepository.class),
+                    petInfoRepository);
         }
     }
 
