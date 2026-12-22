@@ -104,7 +104,9 @@ class CourseRecommendWithMockAiTest {
 
         String baseUrl = "http://127.0.0.1:" + aiServer.getAddress().getPort();
         EmbeddingService embeddingService = new EmbeddingService(
-                new AiEmbeddingClient(new AiProperties(baseUrl, null, null, null, null)));
+                new AiEmbeddingClient(new AiProperties(baseUrl, null, null, null, null)),
+                mock(StoreRepository.class), mock(StoreTagCountRepository.class),
+                mock(com.server.walwang_be.repo.ReviewRepository.class), placeEmbeddingRepository);
 
         courseService = new CourseService(
                 storeRepository,

@@ -211,4 +211,21 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
             order by 1
             """, nativeQuery = true)
     List<UUID> findRecomputeTargets(@Param("demo") boolean demo);
+
+    /**
+     * 가게 임베딩 재료로 쓸 리뷰 본문, 최신순 (AI 서버는 DB를 읽지 않는다).
+     *
+     * 공개(NORMAL)이고 영수증으로 인증된 실제 리뷰만. 블라인드·의심 보류·시연 리뷰의 문장으로
+     * 가게가 검색되면 안 된다. 본문이 빈 리뷰는 벡터에 보탤 게 없어 뺀다.
+     */
+    @Query("""
+            select r.content from Review r
+             where r.store.storeId = :storeId
+               and r.demo = false
+               and r.verified = true
+               and r.blindStatus = com.server.walwang_be.entity.BlindStatus.NORMAL
+               and r.content is not null and trim(r.content) <> ''
+             order by r.createdAt desc
+            """)
+    List<String> findEmbeddingTexts(@Param("storeId") UUID storeId, Pageable pageable);
 }

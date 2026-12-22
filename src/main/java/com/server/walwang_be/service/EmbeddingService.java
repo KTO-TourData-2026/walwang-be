@@ -1,8 +1,14 @@
 package com.server.walwang_be.service;
 
 import com.server.walwang_be.client.EmbeddingClient;
+import com.server.walwang_be.entity.Store;
+import com.server.walwang_be.repo.PlaceEmbeddingRepository;
+import com.server.walwang_be.repo.ReviewRepository;
+import com.server.walwang_be.repo.StoreRepository;
+import com.server.walwang_be.repo.StoreTagCountRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -12,8 +18,12 @@ import java.util.UUID;
 /**
  * 임베딩.
  *
- * 리뷰가 하나 붙을 때마다 그 가게의 설명이 달라지므로 AI에 다시 계산하라고 알린다.
- * 벡터는 AI가 place_embedding에 직접 넣는다 — 백엔드는 호출만 하고 끝이다.
+ * 리뷰가 붙거나 빠지면 그 가게의 설명이 달라지므로 가게 벡터를 다시 만든다.
+ * AI 서버는 DB를 읽지 않는다 — 재료(이름·업종·상위 태그 5개·최신 리뷰 5개)를 백엔드가 골라 보내고,
+ * 돌려받은 벡터를 place_embedding 에 넣는 것도 백엔드다.
+ *
+ * 리뷰는 공개(NORMAL)이고 인증된 실제 리뷰만 넣는다. 블라인드·의심 보류 리뷰의 문장으로
+ * 가게가 검색되면 안 된다. 그런 리뷰만 남은 가게는 벡터를 지운다.
  *
  * 반대로 코스 추천에서는 태그를 기준 벡터로 바꿔 받아온다. 그 값이 있어야
  * 저장된 장소 벡터와 견줘 유사도순으로 줄을 세울 수 있다.
@@ -26,11 +36,19 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EmbeddingService {
 
+    /** AI 와 정한 재료 수. */
+    static final int TAG_LIMIT = 5;
+    static final int REVIEW_LIMIT = 5;
+
     private final EmbeddingClient embeddingClient;
+    private final StoreRepository storeRepository;
+    private final StoreTagCountRepository storeTagCountRepository;
+    private final ReviewRepository reviewRepository;
+    private final PlaceEmbeddingRepository placeEmbeddingRepository;
 
     /**
      * 반드시 리뷰 트랜잭션이 커밋된 뒤에 불러야 한다 —
-     * AI가 갱신하려고 읽는 리뷰는 커밋 전에는 보이지 않는다.
+     * 커밋 전에는 방금 쓴(지운) 리뷰가 재료에 반영되지 않는다.
      *
      * 실패는 모두 삼킨다. 재시도하지 않는 것도 의도다 —
      * 다음 리뷰가 들어오면 어차피 같은 가게를 다시 갱신한다.
@@ -38,13 +56,33 @@ public class EmbeddingService {
     @Async("embeddingExecutor")
     public void refreshAsync(UUID storeId) {
         try {
-            embeddingClient.refresh(storeId);
-        } catch (EmbeddingClient.EmbeddingStoreNotFoundException e) {
-            // 우리 DB에는 있는데 AI 쪽에는 없다는 뜻이라 다시 불러도 결과가 같다.
-            log.warn("임베딩 갱신 실패 (AI에 가게 없음): storeId={}", storeId);
+            refresh(storeId);
         } catch (Exception e) {
             log.warn("임베딩 갱신 실패: storeId={} / {}", storeId, e.toString());
         }
+    }
+
+    /** 실제 축(is_demo = false)만 갱신한다. 시연 리뷰는 임베딩에 넣지 않는다. */
+    void refresh(UUID storeId) {
+        Store store = storeRepository.findById(storeId).orElse(null);
+        if (store == null) {
+            placeEmbeddingRepository.delete(storeId, false);
+            return;
+        }
+        List<String> reviews = reviewRepository.findEmbeddingTexts(storeId, PageRequest.of(0, REVIEW_LIMIT));
+        if (reviews.isEmpty()) {
+            // 공개 리뷰가 하나도 없다 — 남은 벡터는 지워진(블라인드된) 리뷰로 만든 것이다.
+            placeEmbeddingRepository.delete(storeId, false);
+            return;
+        }
+        List<String> tags = storeTagCountRepository.findByStore_StoreIdAndDemoOrderByCountDesc(storeId, false).stream()
+                .filter(count -> count.getCount() > 0)
+                .limit(TAG_LIMIT)
+                .map(count -> count.getTag().code())
+                .toList();
+
+        embeddingClient.store(new EmbeddingClient.StoreText(store.getName(), store.getType(), tags, reviews))
+                .ifPresent(vector -> placeEmbeddingRepository.upsert(storeId, false, vector));
     }
 
     /**

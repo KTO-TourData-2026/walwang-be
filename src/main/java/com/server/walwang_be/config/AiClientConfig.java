@@ -78,7 +78,8 @@ public class AiClientConfig {
     public EmbeddingClient stubEmbeddingClient() {
         return new EmbeddingClient() {
             @Override
-            public void refresh(UUID storeId) {
+            public Optional<float[]> store(StoreText store) {
+                return Optional.empty();
             }
 
             @Override

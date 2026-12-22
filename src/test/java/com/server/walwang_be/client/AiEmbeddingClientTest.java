@@ -109,22 +109,33 @@ class AiEmbeddingClientTest {
     }
 
     @Test
-    void 갱신은_404를_따로_구분한다() {
-        status = 404;
+    void 가게_벡터는_재료를_실어_store로_보내고_벡터를_받는다() {
+        responseBody = embeddingJson(EmbeddingClient.DIMENSION);
 
-        assertThatThrownBy(() -> client().refresh(UUID.randomUUID()))
-                .isInstanceOf(EmbeddingClient.EmbeddingStoreNotFoundException.class);
-        assertThat(lastPath.get()).isEqualTo("/internal/embedding/refresh");
+        Optional<float[]> vector = client().store(new EmbeddingClient.StoreText(
+                "멍카페", "cafe", List.of("QUIET", "WIDE_YARD"), List.of("마당이 넓어요", "조용해요")));
+
+        assertThat(vector).isPresent();
+        assertThat(vector.get()).hasSize(EmbeddingClient.DIMENSION);
+        assertThat(lastPath.get()).isEqualTo("/internal/embedding/store");
+        assertThat(lastBody.get()).isEqualTo(
+                "{\"name\":\"멍카페\",\"type\":\"cafe\",\"tags\":[\"QUIET\",\"WIDE_YARD\"],\"reviews\":[\"마당이 넓어요\",\"조용해요\"]}");
     }
 
     @Test
-    void 갱신은_store_id를_문자열로_보낸다() {
-        UUID storeId = UUID.randomUUID();
-        responseBody = "{\"status\":\"ok\"}";
+    void 가게_벡터_길이가_다르면_비운다() {
+        responseBody = embeddingJson(10);
 
-        client().refresh(storeId);
+        assertThat(client().store(new EmbeddingClient.StoreText("멍카페", "cafe", List.of(), List.of("좋아요"))))
+                .isEmpty();
+    }
 
-        assertThat(lastBody.get()).isEqualTo("{\"store_id\":\"" + storeId + "\"}");
+    @Test
+    void 가게_벡터_요청을_AI가_거절하면_장애로_올린다() {
+        status = 422;
+
+        assertThatThrownBy(() -> client().store(new EmbeddingClient.StoreText("멍카페", "cafe", List.of(), List.of())))
+                .isInstanceOf(EmbeddingClient.EmbeddingUnavailableException.class);
     }
 
     private String embeddingJson(int dimension) {

@@ -3,20 +3,19 @@ package com.server.walwang_be.client;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.server.walwang_be.config.AiProperties;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
- * POST /internal/embedding/refresh 와 /internal/embedding/query 를 호출한다.
+ * POST /internal/embedding/store 와 /internal/embedding/query 를 호출한다.
  *
  * 타임아웃이 달라 RestClient를 둘로 나눈다 — 갱신은 뒤에서 도는 일이라 여유가 있지만,
  * 기준 벡터는 사용자가 추천 결과를 기다리는 동안 나가는 호출이라 짧게 끊어야 한다.
@@ -42,26 +41,25 @@ public class AiEmbeddingClient implements EmbeddingClient {
     }
 
     @Override
-    public void refresh(UUID storeId) {
-        try {
-            // AI와 주고받는 규약은 snake_case다. 응답의 status는 읽지 않는다 —
-            // 성공 여부는 상태코드로 충분하고, 우리가 받아 쓸 값이 없다.
-            refreshClient.post()
-                    .uri("/internal/embedding/refresh")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("store_id", storeId.toString()))
-                    .retrieve()
-                    // 404는 "그런 가게가 없다"는 뜻이라 장애와 구분해서 올린다.
-                    .onStatus(status -> status.value() == HttpStatus.NOT_FOUND.value(), (req, res) -> {
-                        throw new EmbeddingStoreNotFoundException(
-                                "임베딩 갱신 대상 가게를 찾지 못했습니다: " + storeId);
-                    })
-                    .body(RefreshResponse.class);
+    public Optional<float[]> store(StoreText store) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", store.name() == null ? "" : store.name());
+        body.put("type", store.type() == null ? "" : store.type());
+        body.put("tags", store.tags() == null ? List.of() : store.tags());
+        body.put("reviews", store.reviews() == null ? List.of() : store.reviews());
 
-        } catch (EmbeddingStoreNotFoundException e) {
-            throw e;
+        try {
+            // AI 서버는 DB를 읽지 않는다. 재료를 다 실어 보내고 벡터만 받는다 — 저장은 우리가 한다.
+            EmbeddingResponse response = refreshClient.post()
+                    .uri("/internal/embedding/store")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(EmbeddingResponse.class);
+            return checked(response, "가게 벡터");
+
         } catch (RestClientException e) {
-            throw new EmbeddingUnavailableException("임베딩 갱신 서비스에 연결하지 못했습니다.", e);
+            throw new EmbeddingUnavailableException("가게 벡터를 받지 못했습니다.", e);
         }
     }
 
@@ -76,31 +74,31 @@ public class AiEmbeddingClient implements EmbeddingClient {
         }
 
         try {
-            QueryResponse response = queryClient.post()
+            EmbeddingResponse response = queryClient.post()
                     .uri("/internal/embedding/query")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("tags", codes))
                     .retrieve()
-                    .body(QueryResponse.class);
-
-            float[] embedding = response == null ? null : response.embedding();
-            if (embedding == null || embedding.length != DIMENSION) {
-                // 길이가 어긋난 벡터를 그대로 넘기면 pgvector가 질의에서 터진다.
-                // 추천 전체를 죽이느니 벡터가 없는 셈 치고 거리순으로 간다.
-                log.warn("기준 벡터 차원이 맞지 않습니다: {} (기대 {})",
-                        embedding == null ? "없음" : embedding.length, DIMENSION);
-                return Optional.empty();
-            }
-            return Optional.of(embedding);
+                    .body(EmbeddingResponse.class);
+            // 길이가 어긋난 벡터를 그대로 넘기면 pgvector가 질의에서 터진다.
+            // 추천 전체를 죽이느니 벡터가 없는 셈 치고 거리순으로 간다.
+            return checked(response, "기준 벡터");
 
         } catch (RestClientException e) {
             throw new EmbeddingUnavailableException("기준 벡터를 받지 못했습니다.", e);
         }
     }
 
-    private record RefreshResponse(@JsonProperty("status") String status) {
+    private Optional<float[]> checked(EmbeddingResponse response, String label) {
+        float[] embedding = response == null ? null : response.embedding();
+        if (embedding == null || embedding.length != DIMENSION) {
+            log.warn("{} 차원이 맞지 않습니다: {} (기대 {})",
+                    label, embedding == null ? "없음" : embedding.length, DIMENSION);
+            return Optional.empty();
+        }
+        return Optional.of(embedding);
     }
 
-    private record QueryResponse(@JsonProperty("embedding") float[] embedding) {
+    private record EmbeddingResponse(@JsonProperty("embedding") float[] embedding) {
     }
 }
