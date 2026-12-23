@@ -44,8 +44,8 @@ import java.util.Map;
 public class ResendEmailSender implements EmailSender {
 
     /** 코드를 넣지 않는다. 제목은 알림 미리보기·메일 목록에 그대로 드러난다. */
-    static final String SUBJECT = "[왈왕] 이메일 인증 코드";
-    static final String RESET_SUBJECT = "[왈왕] 비밀번호 재설정 코드";
+    static final String SUBJECT = "[TripPaw: 나만의 반려견 산책코스] 이메일 인증 코드";
+    static final String RESET_SUBJECT = "[TripPaw: 나만의 반려견 산책코스] 비밀번호 재설정 코드";
 
     private static final String HTML_TEMPLATE = "templates/mail/verification-email.mustache";
     private static final String TEXT_TEMPLATE = "templates/mail/verification-email.txt.mustache";

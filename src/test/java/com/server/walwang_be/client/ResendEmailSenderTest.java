@@ -86,7 +86,7 @@ class ResendEmailSenderTest {
 
         assertThat(body).containsOnlyKeys("from", "to", "subject", "html", "text");
         assertThat(body.get("to")).isEqualTo(List.of(TO));
-        assertThat(body.get("subject")).isEqualTo("[왈왕] 이메일 인증 코드");
+        assertThat(body.get("subject")).isEqualTo("[TripPaw: 나만의 반려견 산책코스] 이메일 인증 코드");
         assertThat((String) body.get("subject")).doesNotContain(CODE).doesNotContainPattern("\\d");
         assertThat((String) body.get("html")).contains(CODE);
         assertThat((String) body.get("text")).contains(CODE);
@@ -114,7 +114,7 @@ class ResendEmailSenderTest {
 
         assertThat(body).containsOnlyKeys("from", "to", "subject", "html", "text");
         assertThat(body.get("to")).isEqualTo(List.of(TO));
-        assertThat(body.get("subject")).isEqualTo("[왈왕] 비밀번호 재설정 코드");
+        assertThat(body.get("subject")).isEqualTo("[TripPaw: 나만의 반려견 산책코스] 비밀번호 재설정 코드");
         assertThat((String) body.get("subject")).doesNotContain(CODE);
     }
 
