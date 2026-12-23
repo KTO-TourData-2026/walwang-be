@@ -10,11 +10,11 @@ package com.server.walwang_be.entity;
  */
 public enum TermCode {
 
-    /** 서비스 이용약관 */
-    TERMS_OF_SERVICE("v2"),
-    /** 개인정보 수집·이용 동의 */
-    PRIVACY("v2"),
-    /** 만 14세 이상. v2 개정분에서 내용 변경 없음 — v1 유지. */
+    /** 서비스 이용약관. v3 = 2026-12-24 시행판 (v2는 본문이 9-13판과 같다). */
+    TERMS_OF_SERVICE("v3"),
+    /** 개인정보 수집·이용 동의. v3 = 2026-12-24 시행판 (카카오 회원번호 등). */
+    PRIVACY("v3"),
+    /** 만 14세 이상. v2·v3 개정분에서 내용 변경 없음 — v1 유지. */
     AGE_14("v1");
 
     private final String version;
