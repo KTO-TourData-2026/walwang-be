@@ -9,7 +9,7 @@ import java.time.Duration;
  *
  * resend:
  *   api-key: ${RESEND_API_KEY:}
- *   from: ${MAIL_FROM:왈왕 <no-reply@send.walwang.site>}
+ *   from: ${MAIL_FROM:TripPaw (팀 왈왕) <no-reply@send.walwang.site>}
  *   stub-log-code: ${MAIL_STUB_LOG_CODE:false}
  *
  * api-key 뒤의 콜론을 빠뜨리면 환경변수가 없을 때 앱이 뜨지 않는다.
@@ -29,7 +29,7 @@ public record ResendProperties(
         Duration timeout
 ) {
     private static final String DEFAULT_BASE_URL = "https://api.resend.com";
-    private static final String DEFAULT_FROM = "왈왕 <no-reply@send.walwang.site>";
+    private static final String DEFAULT_FROM = "TripPaw (팀 왈왕) <no-reply@send.walwang.site>";
     /** 사용자가 화면에서 기다리는 요청이라 길게 잡지 않는다. */
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
 
