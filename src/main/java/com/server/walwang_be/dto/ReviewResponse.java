@@ -11,7 +11,10 @@ import java.util.UUID;
 /** 가게에 달린 리뷰 한 건. */
 public record ReviewResponse(
         UUID reviewId,
+        /** 구버전 앱 호환. 새 앱은 author.nickname 을 쓴다. */
         String nickname,
+        /** 작성자. 누르면 작성자 프로필(GET /users/{userId})로 간다 (KAN-48). */
+        UserSummaryResponse author,
         boolean dogAllowed,
         DogSize dogSize,
         String photoUrl,
@@ -34,6 +37,7 @@ public record ReviewResponse(
         return new ReviewResponse(
                 review.getReviewId(),
                 review.getUser().getNickname(),
+                UserSummaryResponse.of(review.getUser()),
                 review.isDogAllowed(),
                 review.getDogSize(),
                 review.getPhotoUrl(),

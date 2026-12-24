@@ -211,14 +211,14 @@ public class AdminModerationService {
                 .collect(Collectors.joining(", "));
     }
 
-    private static String blindedDays(Instant blindedAt, Instant now) {
+    static String blindedDays(Instant blindedAt, Instant now) {
         if (blindedAt == null) {
             return "";
         }
         return Duration.between(blindedAt, now).toDays() + "일";
     }
 
-    private static boolean overdue(Instant blindedAt, Instant now) {
+    static boolean overdue(Instant blindedAt, Instant now) {
         return blindedAt != null && blindedAt.plus(TEMPORARY_MEASURE).isBefore(now);
     }
 
@@ -233,11 +233,12 @@ public class AdminModerationService {
         return Boolean.TRUE.equals(demo) ? "시연" : "실제";
     }
 
-    private static String statusLabel(BlindStatus status) {
+    static String statusLabel(BlindStatus status) {
         return switch (status) {
             case NORMAL -> "정상";
             case BLINDED -> "블라인드";
             case DELETED -> "삭제 확정";
+            case HELD -> "의심 보류";
         };
     }
 }

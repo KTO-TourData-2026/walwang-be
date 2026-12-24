@@ -68,6 +68,8 @@ class CourseLegsTest {
     @Mock private TourVerifier tourVerifier;
     @Mock private StoreCandidates storeCandidates;
     @Mock private EmbeddingService embeddingService;
+    /** findOne 의 읽기 트랜잭션(TransactionTemplate)용. 목이라 실제 트랜잭션은 없다. */
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks private CourseService courseService;
 
@@ -358,43 +360,98 @@ class CourseLegsTest {
     }
 
     /**
-     * 출발 좌표는 프론트에서 받지 않고 첫 가게 좌표로 채운다.
-     * 출발점 nil UUID가 섞여 와도 건너뛰므로 "첫 가게"는 실제 가게 중 첫 번째다.
+     * 출발 좌표는 저장하지 않는다(처리방침 "지도 화면 좌표 저장 안 함", KAN-49).
+     * 출발점 nil UUID가 섞여 와도 건너뛰므로 가게만 1부터 센다.
      */
     @Test
-    void 저장은_첫_가게_좌표를_출발점으로_남긴다() {
+    void 저장은_출발_좌표를_남기지_않고_출발_가게만_남긴다() {
         UUID userId = UUID.randomUUID();
         Store first = store(1);
         Store second = store(3);
         given(storeRepository.findAllById(any())).willReturn(List.of(second, first));
+        given(storeRepository.findById(first.getStoreId())).willReturn(Optional.of(first));
         given(userRepository.getReferenceById(userId)).willReturn(org.mockito.Mockito.mock(User.class));
         given(savedCourseRepository.save(any())).willAnswer(call -> call.getArgument(0));
 
-        courseService.save(userId, saveRequest(
+        courseService.save(userId, saveRequest(first.getStoreId(),
                 CourseStoreResponse.START_POINT_ID, first.getStoreId(), second.getStoreId()), false);
 
         org.mockito.ArgumentCaptor<SavedCourse> captor = org.mockito.ArgumentCaptor.forClass(SavedCourse.class);
         org.mockito.Mockito.verify(savedCourseRepository).save(captor.capture());
         SavedCourse saved = captor.getValue();
-        assertThat(saved.getStartLat()).isEqualTo(first.getLat());
-        assertThat(saved.getStartLng()).isEqualTo(first.getLng());
-        // DB의 arrival_order는 가게만 1부터 센다.
+        assertThat(saved.getStartLat()).isNull();
+        assertThat(saved.getStartLng()).isNull();
+        assertThat(saved.getStartStore()).isSameAs(first);
         assertThat(saved.getStores())
                 .extracting(s -> s.getStore().getStoreId(), s -> s.getArrivalOrder())
                 .containsExactly(tuple(first.getStoreId(), 1), tuple(second.getStoreId(), 2));
     }
 
     @Test
-    void 출발점_id만_있으면_저장하지_않는다() {
+    void 지도_중심에서_출발한_코스는_출발점을_저장하지_않는다() {
+        UUID userId = UUID.randomUUID();
+        Store first = store(1);
+        given(storeRepository.findAllById(any())).willReturn(List.of(first));
+        given(userRepository.getReferenceById(userId)).willReturn(org.mockito.Mockito.mock(User.class));
+        given(savedCourseRepository.save(any())).willAnswer(call -> call.getArgument(0));
+
+        courseService.save(userId, saveRequest(null, first.getStoreId()), false);
+
+        org.mockito.ArgumentCaptor<SavedCourse> captor = org.mockito.ArgumentCaptor.forClass(SavedCourse.class);
+        org.mockito.Mockito.verify(savedCourseRepository).save(captor.capture());
+        assertThat(captor.getValue().getStartStore()).isNull();
+        assertThat(captor.getValue().getStartLat()).isNull();
+    }
+
+    @Test
+    void 가게가_다섯_곳을_넘으면_저장하지_않는다() {
+        UUID[] ids = new UUID[6];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = UUID.randomUUID();
+        }
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> courseService.save(UUID.randomUUID(),
-                        saveRequest(CourseStoreResponse.START_POINT_ID), false))
+                        saveRequest(null, ids), false))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    private com.server.walwang_be.dto.CourseSaveRequest saveRequest(UUID... storeIds) {
+    @Test
+    void 조합은_두_곳에서_다섯_곳만_받는다() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> courseService.compose(
+                        composeRequest(null, UUID.randomUUID()), false))
+                .isInstanceOf(IllegalArgumentException.class);
+        UUID same = UUID.randomUUID();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> courseService.compose(
+                        composeRequest(null, same, same), false))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 출발_가게는_첫_자리로_오고_중복은_빠진다() {
+        Store a = store(1);
+        Store b = store(2);
+        Store c = store(3);
+
+        assertThat(CourseService.startingWith(b, List.of(a, b, c), 3)).containsExactly(b, a, c);
+        assertThat(CourseService.startingWith(c, List.of(a, b), 2)).containsExactly(c, a);
+    }
+
+    private com.server.walwang_be.dto.CourseComposeRequest composeRequest(UUID startStoreId, UUID... storeIds) {
+        return new com.server.walwang_be.dto.CourseComposeRequest(
+                DogSize.SMALL_MEDIUM, CourseDuration.HALF_DAY,
+                startStoreId, null, null, List.of(storeIds));
+    }
+
+    @Test
+    void 출발점_id만_있으면_저장하지_않는다() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> courseService.save(UUID.randomUUID(),
+                        saveRequest(null, CourseStoreResponse.START_POINT_ID), false))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private com.server.walwang_be.dto.CourseSaveRequest saveRequest(UUID startStoreId, UUID... storeIds) {
         return new com.server.walwang_be.dto.CourseSaveRequest(
                 "코스", DogSize.SMALL_MEDIUM, List.of(CoursePurpose.CAFE), CourseDuration.HALF_DAY,
-                null, List.of(storeIds));
+                null, List.of(storeIds), startStoreId);
     }
 
     private void assertThatSameCourse(CourseResponse actual, CourseResponse expected) {
@@ -468,7 +525,7 @@ class CourseLegsTest {
     private CourseRecommendRequest request(CourseDuration duration) {
         return new CourseRecommendRequest(
                 DogSize.SMALL_MEDIUM, List.of(CoursePurpose.CAFE), duration,
-                CENTER_LAT, CENTER_LNG, null);
+                CENTER_LAT, CENTER_LNG, null, null);
     }
 
     /** 지도 중심에서 북쪽으로 떨어진 가게. 단위는 100m 남짓이다. */

@@ -9,6 +9,8 @@ import com.server.walwang_be.service.ReviewService;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Encoding;
 import jakarta.validation.Valid;
+import com.server.walwang_be.service.IdempotencyService;
+import org.springframework.web.bind.annotation.RequestHeader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -35,6 +37,7 @@ import java.util.UUID;
 public class ReviewController {
 
     private final ReviewService reviewService;
+    private final IdempotencyService idempotencyService;
     private final ReviewReportService reviewReportService;
 
     /**
@@ -63,8 +66,10 @@ public class ReviewController {
             @AuthenticationPrincipal UUID userId,
             @RequestPart("data") @Valid ReviewCreateRequest data,
             @RequestPart(value = "photo", required = false) MultipartFile photo,
-            @RequestParam(defaultValue = "false") boolean demo) {
-        return ResponseEntity.ok(reviewService.create(userId, data, photo, demo));
+            @RequestParam(defaultValue = "false") boolean demo,
+            @RequestHeader(value = IdempotencyService.HEADER, required = false) String idempotencyKey) {
+        return idempotencyService.execute(userId, "review-create", idempotencyKey, ReviewCreateResponse.class,
+                () -> ResponseEntity.ok(reviewService.create(userId, data, photo, demo)));
     }
 
     /**

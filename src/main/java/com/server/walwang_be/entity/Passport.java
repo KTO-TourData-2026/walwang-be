@@ -34,6 +34,8 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Passport {
 
+    public static final int DIARY_MAX_LENGTH = 200;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "passport_id")
@@ -70,6 +72,17 @@ public class Passport {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /**
+     * 도장 하나당 짧은 일기(200자). 따로 비공개로 둘 수 없다 — 프로필 공개 범위에 따라
+     * 도장과 함께 보인다. 쓰지 않았으면 비어 있다. 여권 행과 함께 지워진다.
+     */
+    @Column(name = "diary", length = DIARY_MAX_LENGTH)
+    private String diary;
+
+    /** 일기를 마지막으로 쓰거나 고친 시각. 일기가 없으면 비어 있다. */
+    @Column(name = "diary_updated_at")
+    private Instant diaryUpdatedAt;
+
     @Builder
     private Passport(User user, Review review, Store store, StampStatus status,
                      String stampUrl, boolean demo) {
@@ -92,5 +105,21 @@ public class Passport {
     public void applyFallback(String defaultStampUrl) {
         this.stampUrl = defaultStampUrl;
         this.status = StampStatus.FALLBACK;
+    }
+
+    /** 일기를 쓰거나 고친다. 길이·빈 값 검증은 요청 DTO 에서 한다. */
+    public void writeDiary(String diary) {
+        this.diary = diary;
+        this.diaryUpdatedAt = Instant.now();
+    }
+
+    /** 일기를 지운다. 수정 시각도 함께 비운다 — 남겨두면 "일기를 쓴 적 있음"이 드러난다. */
+    public void deleteDiary() {
+        this.diary = null;
+        this.diaryUpdatedAt = null;
+    }
+
+    public boolean hasDiary() {
+        return diary != null;
     }
 }

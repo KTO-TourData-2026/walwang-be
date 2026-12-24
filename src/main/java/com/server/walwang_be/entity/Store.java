@@ -98,6 +98,17 @@ public class Store {
     @Column(name = "close_time")
     private LocalTime closeTime;
 
+    /**
+     * 법정동 시도 코드(공사 API 의 lDongRegnCd, 예: 서울 "11").
+     * 전국 확대 때 요청 좌표 기준으로 공사 API 를 부르는 데 쓴다. 적재 전 가게는 비어 있다.
+     */
+    @Column(name = "ldong_regn_cd", length = 10)
+    private String ldongRegnCd;
+
+    /** 법정동 시군구 코드(공사 API 의 lDongSignguCd, 예: 성동구 "200"). */
+    @Column(name = "ldong_signgu_cd", length = 10)
+    private String ldongSignguCd;
+
     // possible_count / impossible_count / last_verified_at 은 여기 두지 않는다.
     // store_size_status 를 크기별로 합치면 그대로 나오는 값이라, 따로 저장하면
     // 같은 수를 두 곳에 두게 되고 시연/실제 축이 생기면서 네 벌이 된다.

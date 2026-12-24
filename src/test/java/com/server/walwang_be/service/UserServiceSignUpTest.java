@@ -51,6 +51,8 @@ class UserServiceSignUpTest {
     EmailVerificationService emailVerificationService;
     @Mock
     PasswordEncoder passwordEncoder;
+    @Mock
+    EmailSignupPolicy emailSignupPolicy;
 
     @InjectMocks
     UserService userService;
@@ -93,10 +95,39 @@ class UserServiceSignUpTest {
         verify(emailVerificationService, never()).consume(anyString());
     }
 
+    @Test
+    void 이메일_가입이_끝났으면_인증_토큰을_보기도_전에_410() {
+        willThrow(new EmailSignupPolicy.SignupClosedException("closed"))
+                .given(emailSignupPolicy).requireOpen();
+
+        assertThatThrownBy(() -> userService.signUp(request()))
+                .isInstanceOf(EmailSignupPolicy.SignupClosedException.class);
+
+        verifyNoInteractions(emailVerificationService, userRepository, userAgreementRepository);
+    }
+
+    @Test
+    void 주소는_소문자로_맞춰_저장한다() {
+        given(emailVerificationService.requireVerified(TOKEN, "Dog@Example.com")).willReturn(Instant.now());
+        given(passwordEncoder.encode(anyString())).willReturn("hash");
+        given(userRepository.save(any(User.class))).willAnswer(returnsFirstArg());
+
+        userService.signUp(request("Dog@Example.com"));
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        assertThat(saved.getValue().getEmail()).isEqualTo("dog@example.com");
+        verify(userRepository).existsByEmailIgnoreCase("Dog@Example.com");
+    }
+
     private SignUpRequest request() {
+        return request(EMAIL);
+    }
+
+    private SignUpRequest request(String email) {
         List<AgreementRequest> agreements = Arrays.stream(TermCode.values())
                 .map(code -> new AgreementRequest(code, true))
                 .toList();
-        return new SignUpRequest("멍멍", "password123", EMAIL, agreements, TOKEN);
+        return new SignUpRequest("멍멍", "password123", email, agreements, TOKEN);
     }
 }

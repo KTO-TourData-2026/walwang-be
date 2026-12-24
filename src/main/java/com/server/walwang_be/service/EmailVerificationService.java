@@ -25,9 +25,10 @@ import java.util.UUID;
  *   - 인증 완료 사실과 일시는 users.email_verified_at에 둔다 — 탈퇴하면 행과 함께 지워진다.
  *   - Resend로 나가는 것은 주소와 코드가 든 본문뿐이다 (EmailSender).
  *
- * TODO: users.email은 대소문자를 구분해 저장·조회한다(existsByEmail). Foo@x.com이 있어도
- *  foo@x.com이 따로 인증·가입된다. 인증 키는 EmailHasher가 소문자로 맞추지만 중복 확인은
- *  그대로다. 로그인까지 걸린 문제라 이번 범위 밖으로 둔다.
+ * 가입된 주소 확인은 대소문자를 무시한다(KAN-38). 새 가입은 소문자로 저장된다(UserService.signUp).
+ *
+ * 2026-12-24부터 이메일 신규 가입이 끝나 발송 자체를 410으로 막는다(EmailSignupPolicy, KAN-36).
+ * 비밀번호 재설정 메일(KAN-37)은 이 메서드를 쓰지 않고 따로 만든다.
  */
 @Service
 @RequiredArgsConstructor
@@ -53,11 +54,13 @@ public class EmailVerificationService {
     private final EmailHasher emailHasher;
     private final EmailVerificationRepository verificationRepository;
     private final EmailSender emailSender;
+    private final EmailSignupPolicy emailSignupPolicy;
 
     /**
      * 인증 코드를 보낸다.
      *
      * 순서가 곧 정책이다.
+     *   0. 이메일 가입이 끝났으면(12/24~) 410.
      *   1. 가입됐거나 차단된 주소는 아무것도 세지 않고 돌려보낸다.
      *   2. IP 한도 → 주소 쿨다운 → 주소 시간당 한도. 앞에서 막히면 뒤의 횟수는 쓰지 않는다.
      *   3. 발송이 실패하면 코드와 쿨다운을 거둬 바로 다시 시도할 수 있게 한다.
@@ -66,7 +69,10 @@ public class EmailVerificationService {
      * 트랜잭션을 걸지 않는다. 외부 HTTP 호출을 기다리는 동안 DB 연결을 잡고 있을 이유가 없다.
      */
     public void sendCode(String email, String ip) {
-        if (userRepository.existsByEmail(email) || withdrawnEmailService.blocked(email)) {
+        // 가입이 끝났으면 아무것도 세지 않고 돌려보낸다. 막힌 뒤의 요청이 한도를 쓰게 하지 않는다.
+        emailSignupPolicy.requireOpen();
+
+        if (userRepository.existsByEmailIgnoreCase(email.trim()) || withdrawnEmailService.blocked(email)) {
             throw new IllegalStateException(UNAVAILABLE_EMAIL);
         }
 

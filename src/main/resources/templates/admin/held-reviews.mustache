@@ -1,0 +1,32 @@
+{{> admin/_head}}
+{{> admin/_nav}}
+<main>
+  <h1>의심 리뷰</h1>
+  {{#moderated}}<p class="info">{{.}} 가게 <strong>{{moderatedStore}}</strong> 의 집계에 쓰인 리뷰는 이제 {{moderatedCounted}}건입니다.</p>{{/moderated}}
+  <p class="meta">탐지 규칙에 걸려 보류된 거절 리뷰입니다. 보류 중에는 작성자 본인에게만 보이고, 다른 사람의 화면과 동반 가능 점수 집계에서는 빠집니다.
+    작성자에게 보류 사실을 알리지 않습니다. 먼저 들어온 것부터 보여줍니다. 본문과 사진은 상세 화면에서만 보이며, 상세 조회는 작성자와 함께 기록됩니다.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>작성일</th><th>가게</th><th>작성자</th><th>크기</th><th>보류 사유</th><th></th></tr>
+      </thead>
+      <tbody>
+        {{#reviews}}
+        <tr>
+          <td class="nowrap">{{createdAt}}</td>
+          <td>{{storeName}}</td>
+          <td>{{nickname}}</td>
+          <td>{{dogSize}}</td>
+          <td>{{reasons}}</td>
+          <td><a href="/admin/held-reviews/{{reviewId}}">상세</a></td>
+        </tr>
+        {{/reviews}}
+        {{^reviews}}
+        <tr><td colspan="6" class="empty">보류된 리뷰가 없습니다.</td></tr>
+        {{/reviews}}
+      </tbody>
+    </table>
+  </div>
+  {{> admin/_pagination}}
+</main>
+{{> admin/_foot}}

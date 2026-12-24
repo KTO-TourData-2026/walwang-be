@@ -59,13 +59,16 @@ public class TourStoreMatcher {
         Map<String, Match> matched = new LinkedHashMap<>();
         List<Stage> stages = new ArrayList<>();
 
+        // 지점마다 후보 전체를 훑으면 지점 수 × 후보 수라, 도심 반경 3km 이상에서 수 초~수십 초가 된다.
+        // 후보를 격자에 한 번 나눠 담고 지점 주변 칸만 본다. 고르는 후보와 순서는 전체를 훑을 때와 같다.
+        PoolIndex index = PoolIndex.of(pool);
         List<TourPoint> remaining = new ArrayList<>(points);
         remaining = runInMemory(stages, "1. 완전 일치 (300m)", remaining, matched,
-                pool, WIDE_RADIUS_METERS, this::byExact);
+                index, WIDE_RADIUS_METERS, this::byExact);
         remaining = runInMemory(stages, "2. 접두어 규칙 (300m)", remaining, matched,
-                pool, WIDE_RADIUS_METERS, this::byPrefix);
+                index, WIDE_RADIUS_METERS, this::byPrefix);
         remaining = runInMemory(stages, "3. 유사도 >= 0.6 (30m, 치환+지점명 제거)",
-                remaining, matched, pool, TIGHT_RADIUS_METERS, this::bySimilarity);
+                remaining, matched, index, TIGHT_RADIUS_METERS, this::bySimilarity);
 
         return dropDuplicates(points.size(), stages, matched, remaining);
     }
@@ -73,12 +76,12 @@ public class TourStoreMatcher {
     private List<TourPoint> runInMemory(List<Stage> stages, String name,
                                         List<TourPoint> targets,
                                         Map<String, Match> matched,
-                                        List<Store> pool, double radius, Rule rule) {
+                                        PoolIndex pool, double radius, Rule rule) {
         List<Pair> hits = new ArrayList<>();
         List<TourPoint> leftover = new ArrayList<>();
 
         for (TourPoint point : targets) {
-            List<StoreRepository.NearbyStore> candidates = nearby(pool, point, radius);
+            List<StoreRepository.NearbyStore> candidates = pool.nearby(point, radius);
             Optional<Scored> found = rule.apply(point.title(), candidates);
             if (found.isEmpty()) {
                 leftover.add(point);
@@ -96,19 +99,83 @@ public class TourStoreMatcher {
         return leftover;
     }
 
-    /** 반경 안의 후보를 가까운 순으로. 쿼리와 같은 순서를 유지해야 규칙이 똑같이 돈다. */
-    private List<StoreRepository.NearbyStore> nearby(List<Store> pool, TourPoint point, double radius) {
-        List<StoreRepository.NearbyStore> found = new ArrayList<>();
-        for (Store store : pool) {
-            double distance = GeoDistance.between(
-                    point.lat(), point.lng(), store.getLat(), store.getLng());
-            if (distance <= radius) {
-                found.add(new InMemoryStore(store.getStoreId(), store.getExternalId(),
-                        store.getName(), store.getAddress(), distance));
+    /**
+     * 후보를 위경도 격자(0.003도, 약 300m)에 나눠 담은 것.
+     *
+     * nearby 는 지점 주변 칸의 후보만 거리를 재고, 거리가 같으면 pool 에 들어온 순서를 지킨다 —
+     * 예전처럼 pool 전체를 순서대로 훑은 뒤 거리순으로 (안정) 정렬한 것과 결과가 같다.
+     * 같은 건물에 든 가게는 거리가 똑같아서, 이 순서가 다르면 규칙이 다른 가게를 고를 수 있다.
+     */
+    static final class PoolIndex {
+
+        private static final double CELL_DEGREES = 0.003;
+        /** 위도 1도의 길이(GeoDistance 의 지구 반지름 기준). 칸 범위만 정하는 데 쓰고 여유를 둔다. */
+        private static final double METERS_PER_DEGREE = 6_371_000 * Math.PI / 180;
+        private static final double MARGIN = 1.05;
+
+        private final List<Store> stores;
+        private final double[] lats;
+        private final double[] lngs;
+        private final Map<Long, List<Integer>> cells = new java.util.HashMap<>();
+
+        private PoolIndex(List<Store> stores) {
+            this.stores = stores;
+            this.lats = new double[stores.size()];
+            this.lngs = new double[stores.size()];
+            for (int i = 0; i < stores.size(); i++) {
+                Store store = stores.get(i);
+                lats[i] = store.getLat();
+                lngs[i] = store.getLng();
+                cells.computeIfAbsent(key(cell(lats[i]), cell(lngs[i])), k -> new ArrayList<>()).add(i);
             }
         }
-        found.sort(Comparator.comparingDouble(StoreRepository.NearbyStore::getDistance));
-        return found;
+
+        static PoolIndex of(List<Store> pool) {
+            return new PoolIndex(pool);
+        }
+
+        /** 반경 안의 후보를 가까운 순으로. 쿼리와 같은 순서를 유지해야 규칙이 똑같이 돈다. */
+        List<StoreRepository.NearbyStore> nearby(TourPoint point, double radius) {
+            double dLat = radius / METERS_PER_DEGREE * MARGIN;
+            double cos = Math.max(Math.cos(Math.toRadians(point.lat())), 0.01);
+            double dLng = radius / (METERS_PER_DEGREE * cos) * MARGIN;
+
+            List<int[]> hits = new ArrayList<>();
+            List<Double> distances = new ArrayList<>();
+            for (long latCell = cell(point.lat() - dLat); latCell <= cell(point.lat() + dLat); latCell++) {
+                for (long lngCell = cell(point.lng() - dLng); lngCell <= cell(point.lng() + dLng); lngCell++) {
+                    List<Integer> members = cells.get(key(latCell, lngCell));
+                    if (members == null) {
+                        continue;
+                    }
+                    for (int i : members) {
+                        double distance = GeoDistance.between(point.lat(), point.lng(), lats[i], lngs[i]);
+                        if (distance <= radius) {
+                            hits.add(new int[]{i, distances.size()});
+                            distances.add(distance);
+                        }
+                    }
+                }
+            }
+            hits.sort(Comparator.<int[]>comparingDouble(hit -> distances.get(hit[1]))
+                    .thenComparingInt(hit -> hit[0]));
+
+            List<StoreRepository.NearbyStore> found = new ArrayList<>(hits.size());
+            for (int[] hit : hits) {
+                Store store = stores.get(hit[0]);
+                found.add(new InMemoryStore(store.getStoreId(), store.getExternalId(),
+                        store.getName(), store.getAddress(), distances.get(hit[1])));
+            }
+            return found;
+        }
+
+        private static long cell(double degrees) {
+            return (long) Math.floor(degrees / CELL_DEGREES);
+        }
+
+        private static long key(long latCell, long lngCell) {
+            return (latCell << 32) ^ (lngCell & 0xffffffffL);
+        }
     }
 
     /** 메모리에서 만든 후보. 쿼리 결과와 같은 모양이라 규칙을 그대로 쓴다. */
@@ -246,16 +313,39 @@ public class TourStoreMatcher {
      */
     private Optional<Scored> bySimilarity(String title, List<StoreRepository.NearbyStore> candidates) {
         String strippedTitle = forCompare(title);
+        String brand = normalize(strippedTitle);
 
         return candidates.stream()
-                .map(candidate -> new Scored(candidate,
-                        StoreNameMatcher.similarity(forCompare(candidate.getName()), strippedTitle)))
+                .map(candidate -> new Scored(candidate, sameBrandOtherBranch(brand, candidate.getName())
+                        ? 1.0
+                        : StoreNameMatcher.similarity(forCompare(candidate.getName()), strippedTitle)))
                 .filter(scored -> scored.similarity() >= SIMILARITY_THRESHOLD)
                 // 점수가 같으면 가까운 쪽이 맞을 확률이 높다.
                 // 동점을 그냥 두면 어느 쪽이 뽑힐지 실행마다 흔들린다.
                 .max(Comparator.comparingDouble(Scored::similarity)
                         .thenComparing(scored -> scored.store().getDistance(),
                                 Comparator.reverseOrder()));
+    }
+
+    /** 브랜드로 보기에 너무 짧으면 우연히 겹친 글자일 수 있다. */
+    static final int MIN_BRAND_LENGTH = 3;
+
+    /**
+     * 같은 브랜드인데 지점명만 다르게 적힌 경우 (전국 확대).
+     *
+     * 공사는 "메가커피 해운대점", 소상공인은 "메가커피해운대중동점"처럼 지점명을 서로 다르게 적는다.
+     * 성동구에서는 동네 이름 목록(StoreNameNormalizer.REGIONS)으로 걷어냈지만 전국의 지점명은
+     * 목록으로 다 담을 수 없다. 그래서 공사 쪽 브랜드(지점명 토큰을 뗀 것)로 우리 이름이 시작하고,
+     * 우리 이름이 "점"으로 끝나면(지점명이 붙어 있다는 뜻) 같은 곳으로 본다.
+     *
+     * 유사도 단계(30m)에서만 쓴다 — 같은 브랜드 다른 지점이 30m 안에 붙어 있을 일은 드물다.
+     */
+    static boolean sameBrandOtherBranch(String brand, String storeName) {
+        if (brand == null || brand.length() < MIN_BRAND_LENGTH) {
+            return false;
+        }
+        String name = normalize(storeName);
+        return name.length() > brand.length() && name.startsWith(brand) && name.endsWith("점");
     }
 
     /**
@@ -306,8 +396,12 @@ public class TourStoreMatcher {
         if (value == null) {
             return "";
         }
-        return value.replaceAll("[\\s\\-_()\\[\\]{}.,'\"·&/]", "").toLowerCase();
+        // String.replaceAll 은 부를 때마다 정규식을 새로 컴파일한다. 후보마다 여러 번 불리니 한 번만 만든다.
+        return NORMALIZE_STRIP.matcher(value).replaceAll("").toLowerCase();
     }
+
+    private static final java.util.regex.Pattern NORMALIZE_STRIP =
+            java.util.regex.Pattern.compile("[\\s\\-_()\\[\\]{}.,'\"·&/]");
 
     private record Scored(StoreRepository.NearbyStore store, double similarity) {
     }

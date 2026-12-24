@@ -8,7 +8,7 @@ package com.server.walwang_be.dto;
  */
 public record ReceiptVerifyResponse(
         boolean verified,
-        /** 통과 시 null, 상호명 불일치 시 "NAME_MISMATCH" */
+        /** 통과 시 null, 상호명 불일치 "NAME_MISMATCH", 이미 리뷰에 쓴 영수증 "ALREADY_USED" */
         String reason,
         String matchedName,
         double similarity,
@@ -17,6 +17,11 @@ public record ReceiptVerifyResponse(
 ) {
     public static ReceiptVerifyResponse mismatch(String matchedName, double similarity) {
         return new ReceiptVerifyResponse(false, "NAME_MISMATCH", matchedName, similarity, null);
+    }
+
+    /** 이미 리뷰에 쓴 영수증 (KAN-52). 상호명은 맞았으므로 matchedName·similarity 는 그대로 싣는다. */
+    public static ReceiptVerifyResponse alreadyUsed(String matchedName, double similarity) {
+        return new ReceiptVerifyResponse(false, "ALREADY_USED", matchedName, similarity, null);
     }
 
     public static ReceiptVerifyResponse verified(String matchedName, double similarity, String token) {

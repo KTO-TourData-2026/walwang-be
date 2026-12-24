@@ -165,7 +165,7 @@ class AdminSecurityTest extends AdminWebTestSupport {
     void CSRF_토큰이_없는_로그인_요청은_처리하지_않는다() throws Exception {
         mockMvc.perform(post("/admin/login").with(fromAllowedIp())
                         .param("username", USERNAME).param("password", PASSWORD).param("code", currentCode()))
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/admin/login?csrf"));
 
         verifyNoInteractions(accessLogService, loginAttempts);
     }
@@ -182,7 +182,7 @@ class AdminSecurityTest extends AdminWebTestSupport {
         mockMvc.perform(post("/admin/users/" + UUID.randomUUID() + "/terminate")
                         .param("reason", "약관 12조 위반").param("confirmNickname", "멍멍")
                         .session(session).with(fromAllowedIp()))
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/admin/login?csrf"));
 
         verifyNoInteractions(adminTerminationService);
     }
@@ -214,7 +214,7 @@ class AdminSecurityTest extends AdminWebTestSupport {
         mockMvc.perform(post("/admin/reports/" + UUID.randomUUID() + "/blind")
                         .param("reason", "약관 11조 위반")
                         .session(session).with(fromAllowedIp()))
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/admin/login?csrf"));
 
         verifyNoInteractions(adminModerationService);
     }
@@ -228,11 +228,11 @@ class AdminSecurityTest extends AdminWebTestSupport {
         mockMvc.perform(post("/admin/recompute/store")
                         .param("storeId", UUID.randomUUID().toString()).param("reason", "목 리뷰 적재")
                         .session(session).with(fromAllowedIp()))
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/admin/login?csrf"));
         mockMvc.perform(post("/admin/recompute/all")
                         .param("reason", "목 리뷰 적재")
                         .session(session).with(fromAllowedIp()))
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/admin/login?csrf"));
 
         verifyNoInteractions(adminRecomputeService);
     }

@@ -58,14 +58,20 @@ public class AdminAccountRegistry {
                         label, username);
                 continue;
             }
-            loaded.put(username, new AdminAccount(username, account.bcrypt().trim(), key));
+            AdminRole role = AdminRole.parse(account.role());
+            if (role == null) {
+                log.error("관리자 계정 {}('{}')을 무시합니다: ROLE은 ADMIN 또는 MODERATOR여야 합니다.", label, username);
+                continue;
+            }
+            loaded.put(username, new AdminAccount(username, account.bcrypt().trim(), key, role));
         }
         this.accounts = Map.copyOf(loaded);
 
         if (accounts.isEmpty()) {
             log.warn("관리자 계정이 없습니다. /admin 에는 아무도 로그인할 수 없습니다.");
         } else {
-            log.info("관리자 계정 {}개를 불러왔습니다: {}", accounts.size(), loaded.keySet());
+            log.info("관리자 계정 {}개를 불러왔습니다: {}", accounts.size(),
+                    loaded.values().stream().map(a -> a.username() + "(" + a.role() + ")").toList());
         }
     }
 
@@ -81,11 +87,17 @@ public class AdminAccountRegistry {
         private final String username;
         private final String bcrypt;
         private final byte[] totpKey;
+        private final AdminRole role;
 
-        AdminAccount(String username, String bcrypt, byte[] totpKey) {
+        AdminAccount(String username, String bcrypt, byte[] totpKey, AdminRole role) {
             this.username = username;
             this.bcrypt = bcrypt;
             this.totpKey = totpKey.clone();
+            this.role = role;
+        }
+
+        public AdminRole role() {
+            return role;
         }
 
         public String username() {

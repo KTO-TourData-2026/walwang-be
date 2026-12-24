@@ -2,13 +2,13 @@ package com.server.walwang_be.client;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 임베딩을 다루는 AI 창구. 두 갈래다.
  *
- * refresh는 가게 벡터를 다시 계산하라고 알리는 쪽이다 — 벡터는 AI가
- * place_embedding에 직접 넣으므로 백엔드는 받지도 저장하지도 않는다.
+ * store는 가게 정보(이름·업종·상위 태그·최신 리뷰)를 보내 가게 벡터를 받아오는 쪽이다.
+ * AI 서버는 DB를 읽지 않는다 — 어떤 리뷰를 넣을지 고르는 것도(블라인드·보류 제외),
+ * 받은 벡터를 place_embedding에 넣는 것도 백엔드가 한다.
  *
  * query는 사용자가 고른 태그를 같은 벡터 공간의 한 점으로 바꿔 받아오는 쪽이다.
  * 이 값이 있어야 코스 추천에서 가게를 유사도순으로 줄 세울 수 있다.
@@ -22,10 +22,22 @@ public interface EmbeddingClient {
     int DIMENSION = 1536;
 
     /**
-     * @throws EmbeddingStoreNotFoundException AI가 store_id를 찾지 못했을 때 (404)
-     * @throws EmbeddingUnavailableException   그 밖의 AI 장애
+     * 가게 벡터를 만든다 (POST /internal/embedding/store).
+     *
+     * @return 1536차원 벡터. 길이가 맞지 않으면 비어 있다 — 저장하면 pgvector가 거절한다
+     * @throws EmbeddingUnavailableException AI 장애 (4xx 포함)
      */
-    void refresh(UUID storeId);
+    Optional<float[]> store(StoreText store);
+
+    /**
+     * 벡터를 만들 재료.
+     *
+     * @param type    cafe / restaurant / shopping
+     * @param tags    태그 코드(QUIET 등), 많이 붙은 순 최대 5개
+     * @param reviews 리뷰 본문, 최신순 최대 5개. 블라인드·보류·시연·미인증 리뷰는 넣지 않는다
+     */
+    record StoreText(String name, String type, List<String> tags, List<String> reviews) {
+    }
 
     /**
      * 태그를 기준 벡터로 바꾼다.
@@ -35,16 +47,6 @@ public interface EmbeddingClient {
      * @throws EmbeddingUnavailableException AI 장애
      */
     Optional<float[]> query(List<String> tags);
-
-    /**
-     * AI 쪽에 해당 가게가 없다. 다시 불러도 결과가 같으므로
-     * 장애와 구분해 재시도 대상에서 빼려고 따로 둔다.
-     */
-    class EmbeddingStoreNotFoundException extends RuntimeException {
-        public EmbeddingStoreNotFoundException(String message) {
-            super(message);
-        }
-    }
 
     /** 임베딩 서비스 장애. 다음 리뷰가 들어오면 어차피 다시 갱신된다. */
     class EmbeddingUnavailableException extends RuntimeException {

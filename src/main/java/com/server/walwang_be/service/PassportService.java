@@ -3,6 +3,7 @@ package com.server.walwang_be.service;
 import com.server.walwang_be.client.PawStampClient;
 import com.server.walwang_be.dto.PassportDetailResponse;
 import com.server.walwang_be.dto.PassportSummaryResponse;
+import com.server.walwang_be.dto.StampStatusResponse;
 import com.server.walwang_be.entity.Passport;
 import com.server.walwang_be.entity.Review;
 import com.server.walwang_be.entity.StampStatus;
@@ -33,6 +34,7 @@ public class PassportService {
 
     private final PassportRepository passportRepository;
     private final StampGenerator stampGenerator;
+    private final PassportAccessService passportAccessService;
 
     /**
      * 여권 미리보기. 시연 도장과 실제 도장이 함께 나간다(PassportRepository).
@@ -41,10 +43,15 @@ public class PassportService {
      */
     @Transactional(readOnly = true)
     public List<PassportSummaryResponse> findMine(UUID userId, int page, int size) {
-        return passportRepository
+        List<Passport> passports = passportRepository
                 .findByUser_UserIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
-                .map(PassportSummaryResponse::from)
                 .getContent();
+        var stats = passportAccessService.statsOf(userId,
+                passports.stream().map(Passport::getPassportId).toList());
+        return passports.stream()
+                .map(p -> PassportSummaryResponse.from(p, stats.getOrDefault(p.getPassportId(),
+                        PassportAccessService.Stats.EMPTY)))
+                .toList();
     }
 
     /**
@@ -57,13 +64,35 @@ public class PassportService {
      */
     @Transactional(readOnly = true)
     public PassportDetailResponse findOne(UUID userId, UUID passportId, boolean demo) {
+        Passport passport = findMyPassport(userId, passportId);
+        return PassportDetailResponse.from(passport, demo, passportAccessService.statsOf(userId, passportId));
+    }
+
+    /** PUT /user/me/passport/{id}/diary (KAN-45). 쓰거나 고친다. 남의 도장 403 / 없음 404 */
+    @Transactional
+    public void writeDiary(UUID userId, UUID passportId, String content) {
+        findMyPassport(userId, passportId).writeDiary(content.strip());
+    }
+
+    /** DELETE /user/me/passport/{id}/diary (KAN-45). 없어도 200. */
+    @Transactional
+    public void deleteDiary(UUID userId, UUID passportId) {
+        findMyPassport(userId, passportId).deleteDiary();
+    }
+
+    /** GET /user/me/passport/{id}/stamp (KAN-45). 도장 생성 상태 폴링. */
+    @Transactional(readOnly = true)
+    public StampStatusResponse findStampStatus(UUID userId, UUID passportId) {
+        return StampStatusResponse.from(findMyPassport(userId, passportId));
+    }
+
+    private Passport findMyPassport(UUID userId, UUID passportId) {
         Passport passport = passportRepository.findWithReviewByPassportId(passportId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 여권입니다."));
-
         if (!passport.getUser().getUserId().equals(userId)) {
             throw new AccessDeniedException("자신의 여권만 볼 수 있습니다.");
         }
-        return PassportDetailResponse.from(passport, demo);
+        return passport;
     }
 
     /**
@@ -90,14 +119,9 @@ public class PassportService {
     }
 
     /**
-     * 실제 도장 생성. 부르는 쪽의 트랜잭션 안에서 그대로 돈다.
-     *
-     * 다른 빈(StampGenerator)을 거쳐야 @Transactional이 걸린다. 같은 빈에서 부르면
-     * 프록시를 지나지 않아 상태 변경이 저장되지 않는다.
-     *
-     * try/catch로 감싸지 않는다 — 감싸도 소용이 없기 때문이다. 참여 중인 트랜잭션이
-     * rollback-only로 찍히면 여기서 잡아도 커밋이 터진다. 그래서 예외를 삼키는 책임은
-     * StampGenerator.generate 안쪽에 있고, 이 메서드는 예외를 보지 않는다.
+     * 실제 도장 생성. 트랜잭션 밖에서 부른다 (KAN-75) — StampGenerator 가 짧은 트랜잭션 두 번 사이에
+     * 외부 호출(AI·Storage)을 둔다. 리뷰 등록은 커밋한 뒤에 부르고, 재시도 스케줄러도 트랜잭션 없이 부른다.
+     * 예외는 StampGenerator 안에서 삼킨다.
      */
     public StampGenerator.StampResult generateStampNow(UUID passportId) {
         return stampGenerator.generate(passportId);

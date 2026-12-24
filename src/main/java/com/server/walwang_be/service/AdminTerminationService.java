@@ -81,8 +81,8 @@ public class AdminTerminationService {
                 operator, ip, AccessAction.TERMINATE_USER, userId, DETAIL_PREFIX + trimmedReason);
 
         // 액세스 토큰은 넘길 것이 없다 — 관리자는 그 회원의 토큰을 들고 있지 않다.
-        // Refresh Token 은 지워지므로 갱신은 막히고, 이미 발급된 액세스 토큰은 만료까지 남는다
-        // (docs/admin-access-log.md "알려진 한계").
+        // Refresh Token 은 지워지므로 갱신은 막힌다. 이미 발급된 액세스 토큰은 withdraw 가 커밋 뒤에
+        // 거는 탈퇴 회원 표시로 바로 막힌다(KAN-38). docs/admin-access-log.md "알려진 한계"도 고칠 것.
         userWithdrawalService.withdraw(userId, null, WithdrawalReason.TERMINATED);
 
         return user.getNickname();

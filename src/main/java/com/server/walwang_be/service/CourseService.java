@@ -1,13 +1,13 @@
 package com.server.walwang_be.service;
 
 import com.server.walwang_be.dto.CourseLegResponse;
+import com.server.walwang_be.dto.CourseComposeRequest;
 import com.server.walwang_be.dto.CourseRecommendRequest;
 import com.server.walwang_be.dto.CourseResponse;
 import com.server.walwang_be.dto.CourseSaveRequest;
 import com.server.walwang_be.dto.CourseStoreResponse;
 import com.server.walwang_be.dto.NearbyPlaceResponse;
 import com.server.walwang_be.dto.SavedCourseSummaryResponse;
-import com.server.walwang_be.entity.AvailabilityStatus;
 import com.server.walwang_be.entity.CourseDuration;
 import com.server.walwang_be.entity.CoursePurpose;
 import com.server.walwang_be.entity.DogSize;
@@ -26,7 +26,10 @@ import com.server.walwang_be.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -67,6 +70,7 @@ public class CourseService {
     private final TourVerifier tourVerifier;
     private final StoreCandidates storeCandidates;
     private final EmbeddingService embeddingService;
+    private final PlatformTransactionManager transactionManager;
 
     /**
      * 코스 추천.
@@ -76,10 +80,14 @@ public class CourseService {
      */
     public CourseResponse recommend(CourseRecommendRequest request, boolean demo) {
         CourseDuration duration = request.duration();
+        // 출발 가게가 있으면 그 가게 좌표가 지도 중심을 대신한다 (KAN-49).
+        Store startStore = request.startStoreId() == null ? null : loadStore(request.startStoreId());
+        double centerLat = startStore == null ? request.lat() : startStore.getLat();
+        double centerLng = startStore == null ? request.lng() : startStore.getLng();
         // 공사 매칭은 검색 반경보다 넓게(반경 + 600m) 읽어 판정하고, 후보는 검색 반경으로 좁혀 받는다.
         // 지도·대안과 같은 셈이라 같은 가게는 어느 화면에서든 같은 판정을 받는다.
         TourVerifier.Scope scope = tourVerifier.within(
-                request.lat(), request.lng(), duration.searchRadius());
+                centerLat, centerLng, duration.searchRadius());
         List<Store> nearby = scope.stores();
 
         // 공사 목록과 리뷰 점수, 두 갈래의 근거를 모아 후보를 고른다.
@@ -105,12 +113,20 @@ public class CourseService {
         // 유사도로 "어디를 갈지"를 먼저 정하고, 그 안에서 "어떤 순서로 걸을지"를 짠다.
         // 벡터를 못 받으면 예전처럼 후보 전체를 거리순 동선에 그대로 맡긴다.
         List<Store> selected = rankCandidates(candidates, request.tags(), demo)
-                .map(ranked -> pickWithinWalkBudget(ranked, request.lat(), request.lng(), duration))
+                .map(ranked -> pickWithinWalkBudget(ranked, centerLat, centerLng, duration))
                 .orElse(candidates);
         // 출발점 가게를 후보에서 빼지 않는다. 조건에 맞으면 거리 0이라 맨 먼저 담기고,
         // 출발점 바로 뒤에 다시 나온다(그 사이 구간은 0m/0분).
-        List<Store> route = buildRoute(selected, request.lat(), request.lng(), duration.maxStores());
-        Point start = new Point(request.lat(), request.lng());
+        List<Store> route = buildRoute(selected, centerLat, centerLng, duration.maxStores());
+        if (startStore != null) {
+            // 출발 가게는 조건과 상관없이 첫 가게다 — 이용자가 고른 곳이다. 자리는 maxStores 안에서 낸다.
+            route = startingWith(startStore, route, duration.maxStores());
+        }
+        // 출발 가게는 주변 후보(nearby) 밖일 수 있어 그때만 경로 기준으로 다시 읽는다.
+        Map<UUID, StoreSizeStatus> routeStatuses = startStore == null
+                ? statusByStore
+                : storeCandidates.statuses(route, request.dogSize(), demo);
+        Point start = new Point(centerLat, centerLng);
         Walk walk = walk(route, start);
 
         return new CourseResponse(
@@ -126,7 +142,7 @@ public class CourseService {
                 null,
                 relaxed,
                 withStart(start, storeCandidates.toResponses(
-                        route, statusByStore, storeCandidates.tags(route, demo), demo)),
+                        route, routeStatuses, storeCandidates.tags(route, demo), demo)),
                 nearbyPlaceFinder.around(route));
     }
 
@@ -140,9 +156,12 @@ public class CourseService {
         if (storeIds.isEmpty()) {
             throw new IllegalArgumentException("코스에 가게가 한 곳 이상 있어야 합니다.");
         }
+        if (storeIds.size() > CourseComposeRequest.MAX_STORES) {
+            throw new IllegalArgumentException("코스에는 가게를 " + CourseComposeRequest.MAX_STORES + "곳까지 담을 수 있습니다.");
+        }
         List<Store> stores = loadStoresInOrder(storeIds);
-        // 출발 좌표는 프론트에서 받지 않고 첫 가게 좌표로 채운다. 방금 읽은 가게라 쿼리를 더 하지 않는다.
-        Store first = stores.isEmpty() ? null : stores.get(0);
+        // 출발 좌표는 저장하지 않는다(처리방침). 가게에서 출발한 코스만 출발 가게를 남긴다 (KAN-49).
+        Store startStore = request.startStoreId() == null ? null : loadStore(request.startStoreId());
 
         SavedCourse course = SavedCourse.builder()
                 // 저장만 할 것이라 User를 실제로 읽어올 필요가 없다.
@@ -152,8 +171,7 @@ public class CourseService {
                 .purposes(request.purposes())
                 .duration(request.duration())
                 .description(request.description())
-                .startLat(first == null ? null : first.getLat())
-                .startLng(first == null ? null : first.getLng())
+                .startStore(startStore)
                 .demo(demo)
                 .build();
 
@@ -167,48 +185,64 @@ public class CourseService {
     /**
      * 저장된 코스 조회. 남의 코스는 존재를 알려주지 않고 403으로 끊는다.
      *
-     * purposes를 지연 로딩으로 돌렸으므로 세션이 이 메서드 끝까지 살아 있어야 한다 —
-     * open-in-view 설정에 기대면 그 설정을 끄는 날 이 자리가 깨진다.
+     * DB 읽기와 외부 호출을 나눈다 (KAN-75). 코스·가게·상태는 짧은 읽기 트랜잭션에서 다 꺼내 두고,
+     * 티맵(구간마다 최대 수 초)과 공사 API(주변 관광지)는 트랜잭션이 끝난 뒤에 부른다.
+     * purposes·stores 는 지연 로딩이라 읽기 트랜잭션 안에서 꺼내야 한다 — open-in-view 에 기대지 않는다.
+     *
+     * 메서드에는 트랜잭션을 걸지 않는다. 컨트롤러에서 부르면 바깥 트랜잭션이 없어 읽기만 짧은 트랜잭션이 되고,
+     * 바깥 트랜잭션 안에서 부르면(테스트) 거기에 참여해 같은 데이터를 본다.
      */
-    @Transactional(readOnly = true)
     public CourseResponse findOne(UUID userId, UUID courseId, boolean demo) {
-        SavedCourse course = loadOwnedCourse(userId, courseId);
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        LoadedCourse loaded = readOnly.execute(status -> {
+            SavedCourse course = loadOwnedCourse(userId, courseId);
 
-        // 지금 모드에 속하지 않는 코스는 내 것이어도 404로 끊는다 — 목록에 없는 코스를
-        // 상세로는 열 수 있으면 모드를 나눈 의미가 없다. 여권 상세와 같은 규칙이다.
-        // 소유자 확인이 먼저라 남의 코스가 모드에 따라 404와 403을 오가지는 않는다.
-        if (course.isDemo() != demo) {
-            throw new NoSuchElementException("존재하지 않는 코스입니다.");
-        }
+            // 지금 모드에 속하지 않는 코스는 내 것이어도 404로 끊는다 — 목록에 없는 코스를
+            // 상세로는 열 수 있으면 모드를 나눈 의미가 없다. 여권 상세와 같은 규칙이다.
+            // 소유자 확인이 먼저라 남의 코스가 모드에 따라 404와 403을 오가지는 않는다.
+            if (course.isDemo() != demo) {
+                throw new NoSuchElementException("존재하지 않는 코스입니다.");
+            }
 
-        List<Store> stores = course.getStores().stream()
-                .map(SavedCourseStore::getStore)
-                .toList();
-        Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, course.getDogSize(), demo);
+            List<Store> stores = course.getStores().stream()
+                    .map(SavedCourseStore::getStore)
+                    .toList();
+            Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, course.getDogSize(), demo);
+            // 가게가 하나도 남지 않은 코스는 출발점도 없다. walk·withStart가 빈 목록에서 먼저 돌아가
+            // start를 읽지 않는다.
+            Point start = stores.isEmpty() ? null : startOf(course, stores);
+            return new LoadedCourse(course.getCourseId(), course.getTitle(), course.getDogSize(),
+                    List.copyOf(course.getPurposes()), course.getDuration(), course.getDescription(),
+                    stores, start,
+                    storeCandidates.toResponses(stores, statusByStore, storeCandidates.tags(stores, demo), demo));
+        });
 
         // 경로·거리·시간은 저장하지 않으므로 조회할 때마다 다시 얻는다.
         // 추천과 같은 출발점에서 같은 지점들을 이어야 같은 코스가 된다.
-        // 가게가 하나도 남지 않은 코스는 출발점도 없다. walk·withStart가 빈 목록에서 먼저 돌아가
-        // start를 읽지 않는다.
-        Point start = stores.isEmpty() ? null : startOf(course, stores);
-        Walk walk = walk(stores, start);
+        Walk walk = walk(loaded.stores(), loaded.start());
 
         return new CourseResponse(
-                course.getCourseId(),
-                course.getTitle(),
-                course.getDogSize(),
-                List.copyOf(course.getPurposes()),
-                course.getDuration(),
+                loaded.id(),
+                loaded.title(),
+                loaded.dogSize(),
+                loaded.purposes(),
+                loaded.duration(),
                 walk.distanceMeters(),
                 walk.durationMinutes(),
                 walk.path(),
                 walk.legs(),
-                course.getDescription(),
+                loaded.description(),
                 // 저장된 코스는 이미 확정된 결과라 완화 여부를 따지지 않는다.
                 false,
-                withStart(start, storeCandidates.toResponses(
-                        stores, statusByStore, storeCandidates.tags(stores, demo), demo)),
-                nearbyPlaceFinder.around(stores));
+                withStart(loaded.start(), loaded.storeResponses()),
+                nearbyPlaceFinder.around(loaded.stores()));
+    }
+
+    /** findOne 이 읽기 트랜잭션에서 꺼내 오는 값. 엔티티 연관은 이 안에서 다 풀어 둔다. */
+    private record LoadedCourse(UUID id, String title, DogSize dogSize, List<CoursePurpose> purposes,
+                                CourseDuration duration, String description, List<Store> stores, Point start,
+                                List<CourseStoreResponse> storeResponses) {
     }
 
     /**
@@ -247,6 +281,76 @@ public class CourseService {
         savedCourseRepository.delete(loadOwnedCourse(userId, courseId));
     }
 
+    /**
+     * POST /courses/compose (KAN-49). 이용자가 고른 가게들로 경로·거리만 다시 계산한다. 순서는 그대로 둔다.
+     * 저장하지 않으므로 좌표도 남지 않는다.
+     */
+    // 트랜잭션 밖 (KAN-75). 가게·상태 읽기는 레포지토리 호출마다 짧게 끝나고, 티맵·공사 API 는 그 뒤에 부른다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CourseResponse compose(CourseComposeRequest request, boolean demo) {
+        List<UUID> storeIds = request.storeIds().stream()
+                .filter(id -> id != null && !CourseStoreResponse.START_POINT_ID.equals(id))
+                .toList();
+        if (storeIds.size() < CourseComposeRequest.MIN_STORES || storeIds.size() > CourseComposeRequest.MAX_STORES) {
+            throw new IllegalArgumentException("가게는 " + CourseComposeRequest.MIN_STORES + "~"
+                    + CourseComposeRequest.MAX_STORES + "곳이어야 합니다.");
+        }
+        if (storeIds.stream().distinct().count() != storeIds.size()) {
+            throw new IllegalArgumentException("같은 가게를 두 번 넣을 수 없습니다.");
+        }
+        if (request.startStoreId() == null && (request.lat() == null) != (request.lng() == null)) {
+            throw new IllegalArgumentException("lat·lng 는 함께 보내야 합니다.");
+        }
+        List<Store> stores = loadStoresInOrder(storeIds);
+        Point start;
+        if (request.startStoreId() != null) {
+            Store startStore = loadStore(request.startStoreId());
+            start = new Point(startStore.getLat(), startStore.getLng());
+        } else if (request.lat() != null) {
+            start = new Point(request.lat(), request.lng());
+        } else {
+            start = new Point(stores.get(0).getLat(), stores.get(0).getLng());
+        }
+
+        Map<UUID, StoreSizeStatus> statusByStore = storeCandidates.statuses(stores, request.dogSize(), demo);
+        Walk walk = walk(stores, start);
+        return new CourseResponse(
+                null,
+                null,
+                request.dogSize(),
+                List.of(),
+                request.duration(),
+                walk.distanceMeters(),
+                walk.durationMinutes(),
+                walk.path(),
+                walk.legs(),
+                null,
+                false,
+                withStart(start, storeCandidates.toResponses(
+                        stores, statusByStore, storeCandidates.tags(stores, demo), demo)),
+                nearbyPlaceFinder.around(stores));
+    }
+
+    private Store loadStore(UUID storeId) {
+        return storeRepository.findById(storeId)
+                .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
+    }
+
+    /** first 를 맨 앞에 두고, 이미 있으면 그 자리에서 빼고, maxStores 를 넘으면 뒤에서 자른다. */
+    static List<Store> startingWith(Store first, List<Store> route, int maxStores) {
+        List<Store> result = new ArrayList<>(maxStores);
+        result.add(first);
+        for (Store store : route) {
+            if (result.size() >= maxStores) {
+                break;
+            }
+            if (!store.getStoreId().equals(first.getStoreId())) {
+                result.add(store);
+            }
+        }
+        return result;
+    }
+
     private SavedCourse loadOwnedCourse(UUID userId, UUID courseId) {
         SavedCourse course = savedCourseRepository.findWithStoresByCourseId(courseId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 코스입니다."));
@@ -266,6 +370,10 @@ public class CourseService {
      * @param stores 비어 있지 않아야 한다
      */
     private Point startOf(SavedCourse course, List<Store> stores) {
+        if (course.getStartStore() != null) {
+            return new Point(course.getStartStore().getLat(), course.getStartStore().getLng());
+        }
+        // 12/24 전에 저장한 코스는 첫 가게 좌표가 여기 들어 있다. 첫 가게 좌표라 결과가 같다.
         if (course.getStartLat() != null && course.getStartLng() != null) {
             return new Point(course.getStartLat(), course.getStartLng());
         }
@@ -526,9 +634,5 @@ public class CourseService {
         return purposes.stream().anyMatch(purpose -> purpose.matches(store.getType()));
     }
 
-    /** 리뷰가 없으면 status가 UNKNOWN이라 여기서 걸러지지 않는다 — 가보지 않은 곳도 후보다. */
-    private boolean notImpossible(StoreSizeStatus status) {
-        return status == null || status.status() != AvailabilityStatus.IMPOSSIBLE;
-    }
 
 }

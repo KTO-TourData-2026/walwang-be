@@ -6,6 +6,12 @@
 #   cp src/main/resources/application-example.yaml src/main/resources/application.yaml
 
 spring:
+  # 업로드 한도 (KAN-92). 지정하지 않으면 1MB 라 폰 사진이 413 으로 막힌다.
+  # 파일 하나 15MB(명세), 요청 전체는 리뷰 사진 + data 파트 여유를 둔다.
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
   application:
     name: walwang_BE
 
@@ -37,5 +43,17 @@ jwt:
   # RSA 키는 저장소에 없으므로 각자 생성해야 한다. README 참고.
   private-key: classpath:keys/private_key.pem
   public-key: classpath:keys/public_key.pem
-  access-token-validity: 3600        # 초 · 1시간
+  access-token-validity: 1800        # 초 · 30분
   refresh-token-validity: 1209600    # 초 · 14일
+
+signup:
+  # 이 시각부터 이메일 신규 가입이 막히고(410, KAN-36) 카카오 로그인·가입(KAN-33)과 비밀번호 재설정(KAN-37)이 열린다.
+  # 비워 두면 2026-12-24T00:00:00+09:00. 개발 서버에서 카카오·재설정을 시험하려면 지난 시각을 넣는다.
+  # 운영에서 시행일보다 앞당기지도 늦추지도 말 것 — 카카오 회원번호는 12-24판 처리방침부터 받을 수 있다.
+  email-closes-at: ${EMAIL_SIGNUP_CLOSES_AT:}
+
+kakao:
+  # 프론트가 만든 카카오 앱에 멤버로 합류해 받는다(KAN-32). 비어 있으면 카카오 로그인이 503.
+  app-id: ${KAKAO_APP_ID:}
+  # 연결 끊기·웹훅 검증용(KAN-34·35). 깃 금지, 환경변수로만.
+  admin-key: ${KAKAO_ADMIN_KEY:}

@@ -1,0 +1,22 @@
+package com.server.walwang_be.entity;
+
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+
+import java.io.Serializable;
+import java.util.UUID;
+
+/**
+ * UserBlock의 복합 키.
+ * 필드 이름이 UserBlock의 @Id 필드와 하나씩 맞아야 한다(blocker, blocked).
+ */
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor
+@EqualsAndHashCode
+public class UserBlockId implements Serializable {
+
+    private UUID blocker;
+    private UUID blocked;
+}

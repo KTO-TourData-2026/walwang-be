@@ -95,6 +95,17 @@ public class SavedCourse {
     @Column(name = "start_lng")
     private Double startLng;
 
+    /**
+     * 출발 가게. 가게에서 출발한 코스만 채운다 — 지도 중심에서 출발한 코스는 비어 있고,
+     * 조회 때 첫 가게부터 보여준다(API 명세서 v2, POST /courses).
+     *
+     * start_lat / start_lng 를 대신한다. 두 컬럼은 더 이상 쓰지 않으며 나중에 삭제한다 —
+     * 첫 가게 좌표를 출발점으로 넣던 탓에 출발점이 없는 코스와 구분되지 않았다.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "start_store_id")
+    private Store startStore;
+
     /** 시연 중에 저장한 코스인지. 조회는 항상 이 값으로 갈라진다. */
     @Column(name = "is_demo", nullable = false)
     private boolean demo;
@@ -105,11 +116,13 @@ public class SavedCourse {
     @Builder
     private SavedCourse(User user, String title, DogSize dogSize,
                         Collection<CoursePurpose> purposes, CourseDuration duration,
-                        String description, Double startLat, Double startLng, boolean demo) {
+                        String description, Double startLat, Double startLng, Store startStore,
+                        boolean demo) {
         this.user = user;
         this.demo = demo;
         this.startLat = startLat;
         this.startLng = startLng;
+        this.startStore = startStore;
         this.title = title;
         this.dogSize = dogSize;
         this.purposes = (purposes == null || purposes.isEmpty())

@@ -53,7 +53,10 @@ public class NearbyPlaceFinder {
         }
         Box box = Box.around(route, PADDING_METERS);
 
-        return tourDataProvider.seongdongItems().stream()
+        // 코스 가게들의 법정동 지역만 부른다 — 지도·상세와 같은 규칙(TourVerifier.regionsOf).
+        // 코드가 없는 가게(전국 적재 전 성동구 데이터)가 섞이면 성동구도 함께 부른다.
+        // 경계 근처 코스라도 볼거리는 가게가 속한 구에서만 찾는다. 참고 정보라 그 정도 누락은 감수한다.
+        return tourDataProvider.items(TourVerifier.regionsOf(route)).stream()
                 .filter(item -> {
                     String type = String.valueOf(item.get("contenttypeid"));
                     return TYPE_ATTRACTION.equals(type) || TYPE_FESTIVAL.equals(type);

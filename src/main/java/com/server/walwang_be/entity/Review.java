@@ -108,6 +108,13 @@ public class Review {
     @Column(name = "blind_status", nullable = false, length = 20)
     private BlindStatus blindStatus;
 
+    /**
+     * 보류 사유 (KAN-79). ReviewHoldRules.Reason 이름을 쉼표로 이어 담는다. 보류된 적이 없으면 비어 있다.
+     * 승인·블라인드 뒤에도 지우지 않는다 — 왜 보류됐었는지 나중에 확인할 수 있어야 한다.
+     */
+    @Column(name = "hold_reason", length = 100)
+    private String holdReason;
+
     /** 가린 시각. 정상 상태면 비어 있다. 이의제기 기한을 세는 기준이 된다. */
     @Column(name = "blinded_at")
     private Instant blindedAt;
@@ -144,6 +151,25 @@ public class Review {
         }
         this.blindStatus = BlindStatus.BLINDED;
         this.blindedAt = Instant.now();
+    }
+
+    /**
+     * 의심 리뷰 보류 (KAN-79). 등록하는 순간에만 건다 — 이미 노출된 리뷰를 나중에 보류하지 않는다.
+     */
+    public void hold(String reason) {
+        if (blindStatus != BlindStatus.NORMAL) {
+            throw new IllegalStateException("정상 상태의 리뷰만 보류할 수 있습니다.");
+        }
+        this.blindStatus = BlindStatus.HELD;
+        this.holdReason = reason;
+    }
+
+    /** 보류 승인. 다른 사람에게 보이고 집계에 들어간다. 보류 사유는 기록으로 남겨 둔다. */
+    public void approveHold() {
+        if (blindStatus != BlindStatus.HELD) {
+            throw new IllegalStateException("보류된 리뷰가 아닙니다.");
+        }
+        this.blindStatus = BlindStatus.NORMAL;
     }
 
     /** 임시조치 해제. 가린 시각도 지운다 — 지금 가려져 있지 않으므로 셀 기한이 없다. */

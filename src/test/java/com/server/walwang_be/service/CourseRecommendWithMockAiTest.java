@@ -104,7 +104,9 @@ class CourseRecommendWithMockAiTest {
 
         String baseUrl = "http://127.0.0.1:" + aiServer.getAddress().getPort();
         EmbeddingService embeddingService = new EmbeddingService(
-                new AiEmbeddingClient(new AiProperties(baseUrl, null, null, null, null)));
+                new AiEmbeddingClient(new AiProperties(baseUrl, null, null, null, null)),
+                mock(StoreRepository.class), mock(StoreTagCountRepository.class),
+                mock(com.server.walwang_be.repo.ReviewRepository.class), placeEmbeddingRepository);
 
         courseService = new CourseService(
                 storeRepository,
@@ -117,7 +119,8 @@ class CourseRecommendWithMockAiTest {
                 nearbyPlaceFinder,
                 tourVerifier,
                 storeCandidates,
-                embeddingService);
+                embeddingService,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     @AfterEach
@@ -179,7 +182,7 @@ class CourseRecommendWithMockAiTest {
     private CourseRecommendRequest request(List<String> tags) {
         return new CourseRecommendRequest(
                 DogSize.SMALL_MEDIUM, List.of(CoursePurpose.CAFE), CourseDuration.SHORT,
-                CENTER_LAT, CENTER_LNG, tags);
+                CENTER_LAT, CENTER_LNG, tags, null);
     }
 
     private void startMockAi() throws IOException {

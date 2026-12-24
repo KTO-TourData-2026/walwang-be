@@ -3,6 +3,7 @@ package com.server.walwang_be.service;
 import com.server.walwang_be.dto.ReviewReportRequest;
 import com.server.walwang_be.entity.Review;
 import com.server.walwang_be.entity.ReviewReport;
+import com.server.walwang_be.repo.RequestRateLimiter;
 import com.server.walwang_be.repo.ReviewReportRepository;
 import com.server.walwang_be.repo.ReviewRepository;
 import com.server.walwang_be.repo.UserRepository;
@@ -26,6 +27,7 @@ public class ReviewReportService {
     private final ReviewRepository reviewRepository;
     private final ReviewReportRepository reviewReportRepository;
     private final UserRepository userRepository;
+    private final RequestRateLimiter rateLimiter;
 
     /**
      * 신고 접수.
@@ -47,6 +49,11 @@ public class ReviewReportService {
         }
         if (reviewReportRepository.existsByReview_ReviewIdAndReporter_UserId(reviewId, reporterId)) {
             throw new IllegalStateException("이미 신고한 리뷰입니다.");
+        }
+        // 댓글 신고와 같은 통("report")으로 센다 — 한도는 신고 전체에 1시간 20건이다 (KAN-53).
+        if (!rateLimiter.tryAcquire("report", reporterId.toString(),
+                PassportCommentService.REPORT_LIMIT, PassportCommentService.REPORT_WINDOW)) {
+            throw new RateLimitExceededException("신고가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
         }
 
         ReviewReport report = reviewReportRepository.save(ReviewReport.builder()

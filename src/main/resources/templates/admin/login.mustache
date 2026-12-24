@@ -4,6 +4,8 @@
   {{#error}}<p class="alert">로그인할 수 없습니다. 입력값을 확인하거나 잠시 후 다시 시도하세요.</p>{{/error}}
   {{#loggedOut}}<p class="info">로그아웃했습니다.</p>{{/loggedOut}}
   {{#expired}}<p class="info">다른 곳에서 같은 계정으로 로그인해 이 세션이 끊겼습니다.</p>{{/expired}}
+  {{#csrfRejected}}<p class="alert">세션이 끊겨 요청을 처리하지 않았습니다. 다시 로그인하세요. 계속 반복되면 https 주소로 접속했는지 확인하세요.</p>{{/csrfRejected}}
+  {{#denied}}<p class="alert">권한이 없어 요청을 처리하지 않았습니다. 다시 로그인하세요.</p>{{/denied}}
   <form method="post" action="/admin/login" class="stack">
     <input type="hidden" name="{{csrfParameter}}" value="{{csrfToken}}">
     <label>아이디

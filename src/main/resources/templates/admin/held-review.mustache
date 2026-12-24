@@ -1,0 +1,51 @@
+{{> admin/_head}}
+{{> admin/_nav}}
+<main>
+  <p><a href="/admin/held-reviews">← 의심 리뷰 목록</a></p>
+  {{#review}}
+  <h1>의심 리뷰</h1>
+  <p class="notice">이 화면은 리뷰 본문과 사진을 보여줍니다. 보류를 판단하기 위한 자리이며, 열람이 작성자와 함께 기록됩니다.</p>
+
+  <dl class="facts">
+    <dt>리뷰 ID</dt><dd><code>{{reviewId}}</code></dd>
+    <dt>작성자</dt><dd>{{nickname}} · <a href="/admin/users/{{authorUserId}}">회원 상세</a></dd>
+    <dt>가게</dt><dd>{{storeName}}</dd>
+    <dt>작성일</dt><dd>{{createdAt}}</dd>
+    <dt>동반</dt><dd>{{dogSize}} · 불가</dd>
+    <dt>보류 사유</dt><dd>{{reasons}}</dd>
+  </dl>
+
+  <section>
+    <h2>본문</h2>
+    {{#content}}<p class="review-content">{{.}}</p>{{/content}}
+    {{^content}}<p class="empty">본문이 없습니다.</p>{{/content}}
+  </section>
+
+  <section>
+    <h2>사진</h2>
+    {{#hasPhoto}}<p><img class="review-photo" src="{{photoUrl}}" alt="보류된 리뷰의 사진"></p>{{/hasPhoto}}
+    {{^hasPhoto}}<p class="empty">사진이 없습니다.</p>{{/hasPhoto}}
+  </section>
+
+  <section class="moderation">
+    <h2>처리</h2>
+    <p class="meta">승인하면 다른 사람에게 보이고 동반 가능 점수 집계에 들어갑니다.</p>
+    <form method="post" action="/admin/held-reviews/{{reviewId}}/approve" class="stack">
+      <input type="hidden" name="{{csrfParameter}}" value="{{csrfToken}}">
+      <label>처리 사유 <small>정상 리뷰로 판단한 근거. 200자 이내</small>
+        <textarea name="reason" rows="2" maxlength="200" required></textarea>
+      </label>
+      <button type="submit">승인</button>
+    </form>
+    <p class="meta">블라인드하면 작성자에게도 보이지 않게 됩니다(임시조치, 약관 11조). 이후 해제는 신고 리뷰와 같습니다.</p>
+    <form method="post" action="/admin/held-reviews/{{reviewId}}/blind" class="stack">
+      <input type="hidden" name="{{csrfParameter}}" value="{{csrfToken}}">
+      <label>처리 사유 <small>어떤 약관 위반으로 판단했는지. 200자 이내</small>
+        <textarea name="reason" rows="2" maxlength="200" required></textarea>
+      </label>
+      <button type="submit" class="danger">블라인드</button>
+    </form>
+  </section>
+  {{/review}}
+</main>
+{{> admin/_foot}}

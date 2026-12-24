@@ -47,6 +47,8 @@ class EmailVerificationServiceTest {
     EmailVerificationRepository verificationRepository;
     @Mock
     EmailSender emailSender;
+    @Mock
+    EmailSignupPolicy emailSignupPolicy;
 
     @InjectMocks
     EmailVerificationService service;
@@ -66,6 +68,17 @@ class EmailVerificationServiceTest {
     }
 
     @Test
+    void 이메일_가입이_끝났으면_410으로_막고_아무것도_세거나_보내지_않는다() {
+        willThrow(new EmailSignupPolicy.SignupClosedException("closed"))
+                .given(emailSignupPolicy).requireOpen();
+
+        assertThatThrownBy(() -> service.sendCode(EMAIL, IP))
+                .isInstanceOf(EmailSignupPolicy.SignupClosedException.class);
+
+        verifyNoInteractions(userRepository, withdrawnEmailService, verificationRepository, emailSender);
+    }
+
+    @Test
     void 코드_유효시간은_개인정보_처리방침과_메일_본문에_적힌_5분이다() {
         // 바꾸려면 방침과 templates/mail/의 "5분간" 문구를 함께 바꿔야 한다(ResendEmailSenderTest).
         assertThat(EmailVerificationRepository.CODE_TTL).isEqualTo(Duration.ofMinutes(5));
@@ -73,12 +86,12 @@ class EmailVerificationServiceTest {
 
     @Test
     void 가입된_주소와_차단된_주소는_같은_문장으로_막고_아무것도_세지_않는다() {
-        given(userRepository.existsByEmail(EMAIL)).willReturn(true);
+        given(userRepository.existsByEmailIgnoreCase(EMAIL)).willReturn(true);
         assertThatThrownBy(() -> service.sendCode(EMAIL, IP))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage(EmailVerificationService.UNAVAILABLE_EMAIL);
 
-        given(userRepository.existsByEmail(EMAIL)).willReturn(false);
+        given(userRepository.existsByEmailIgnoreCase(EMAIL)).willReturn(false);
         given(withdrawnEmailService.blocked(EMAIL)).willReturn(true);
         assertThatThrownBy(() -> service.sendCode(EMAIL, IP))
                 .isInstanceOf(IllegalStateException.class)

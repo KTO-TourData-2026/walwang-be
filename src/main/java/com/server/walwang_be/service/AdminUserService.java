@@ -131,6 +131,7 @@ public class AdminUserService {
             case NORMAL -> "정상";
             case BLINDED -> "블라인드";
             case DELETED -> "삭제 확정";
+            case HELD -> "의심 보류";
         };
     }
 

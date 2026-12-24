@@ -31,9 +31,7 @@ public class AiPawStampClient implements PawStampClient {
     private final RestClient restClient;
 
     public AiPawStampClient(AiProperties properties) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) properties.stampTimeoutOrDefault().toMillis());
-        factory.setReadTimeout((int) properties.stampTimeoutOrDefault().toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(properties.stampTimeoutOrDefault());
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrl())

@@ -120,12 +120,13 @@ class TourMatchConsistencyTest {
                     .filter(store -> GeoDistance.between(lat, lng, store.getLat(), store.getLng()) <= radius)
                     .toList();
         });
-        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt(), anyBoolean()))
+        given(tourApiClient.areaBasedList(anyString(), anyString(), any(), anyInt(), anyInt()))
                 .willReturn(new TourApiClient.TourResponse(tourItems.size(), tourItems));
 
         TourStoreMatcher matcher = new TourStoreMatcher(storeRepository);
         TourDataProvider provider = new TourDataProvider(tourApiClient);
-        verifier = new TourVerifier(provider, matcher, storeRepository);
+        verifier = new TourVerifier(provider, matcher, storeRepository,
+                org.mockito.Mockito.mock(com.server.walwang_be.repo.StorePetInfoRepository.class));
 
         // 기준: 성동구 전체 항목 × 전체 가게를 한 번에.
         reference = matcher.matchAll(provider.seongdongPoints(), stores).matched().values().stream()
@@ -214,7 +215,7 @@ class TourMatchConsistencyTest {
                 storeRepository, verifier, new StoreCandidates(statusRepository, tagRepository));
 
         // 지도: 반경 5km(최대) 안에서 매칭된 가게
-        map.findVerifiedNearby(CENTER_LAT, CENTER_LNG, 5_000, null, false);
+        map.findVerifiedNearby(CENTER_LAT, CENTER_LNG, 5_000, null, false, MapStoreService.MAX_LIMIT);
         ArgumentCaptor<List<Store>> pins = ArgumentCaptor.captor();
         verify(storeService).toCards(pins.capture(), isNull(), eq(false));
         Map<UUID, Boolean> onMap = new HashMap<>();

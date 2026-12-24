@@ -262,6 +262,39 @@ class AdminControllerTest extends AdminWebTestSupport {
     }
 
     @Test
+    void 신고_댓글_상세는_기록한_뒤에_본문을_읽고_이스케이프해_보여준다() throws Exception {
+        UUID commentId = UUID.randomUUID();
+        given(adminCommentModerationService.getReportedComment(commentId)).willReturn(
+                new com.server.walwang_be.dto.AdminReportedCommentDetail(commentId, USER_ID, "멍멍", "테스트 카페",
+                        "2026-12-20 10:00:00", "나쁜 댓글<b>", "정상", false, "", "", false, 1,
+                        List.of(new AdminReportedReviewDetail.ReasonRow("욕설", 1, "2026-12-20 11:00:00"))));
+        MockHttpSession session = login();
+
+        mockMvc.perform(get("/admin/comment-reports/" + commentId).session(session).with(fromAllowedIp()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("나쁜 댓글&lt;b&gt;")))
+                .andExpect(content().string(containsString("/admin/comment-reports/" + commentId + "/blind")));
+
+        InOrder order = inOrder(accessLogService, adminCommentModerationService);
+        order.verify(accessLogService).record(USERNAME, ALLOWED_IP, AccessAction.VIEW_REPORTED_COMMENT,
+                null, "신고 댓글 상세(본문 포함) 댓글 " + commentId);
+        order.verify(adminCommentModerationService).getReportedComment(commentId);
+    }
+
+    @Test
+    void 댓글_블라인드는_사유를_서비스로_넘기고_댓글_신고_목록으로_돌아간다() throws Exception {
+        UUID commentId = UUID.randomUUID();
+        MockHttpSession session = login();
+
+        mockMvc.perform(post("/admin/comment-reports/" + commentId + "/blind")
+                        .param("reason", "욕설")
+                        .session(session).with(fromAllowedIp()).with(csrf()))
+                .andExpect(redirectedUrl("/admin/comment-reports"));
+
+        org.mockito.Mockito.verify(adminCommentModerationService).blind(commentId, "욕설", USERNAME, ALLOWED_IP);
+    }
+
+    @Test
     void 블라인드는_사유를_서비스로_넘기고_신고_목록으로_돌아간다() throws Exception {
         given(adminModerationService.blind(REVIEW_ID, "약관 11조 위반", USERNAME, ALLOWED_IP))
                 .willReturn(new AdminModerationService.Applied(REVIEW_ID, "테스트 카페", 2));

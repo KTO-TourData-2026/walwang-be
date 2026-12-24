@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -59,9 +60,7 @@ public class TmapClient {
         this.objectMapper = objectMapper;
         this.executor = executor;
 
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) properties.timeoutOrDefault().toMillis());
-        factory.setReadTimeout((int) properties.timeoutOrDefault().toMillis());
+        SimpleClientHttpRequestFactory factory = HttpTimeouts.factory(properties.timeoutOrDefault());
 
         this.restClient = RestClient.builder()
                 .baseUrl(properties.baseUrlOrDefault())
@@ -104,7 +103,15 @@ public class TmapClient {
                 continue;
             }
             calls++;
-            pending.add(CompletableFuture.supplyAsync(() -> requestLeg(from, to), executor));
+            try {
+                pending.add(CompletableFuture.supplyAsync(() -> requestLeg(from, to), executor));
+            } catch (RejectedExecutionException e) {
+                // 티맵 풀·대기열이 가득 찼다 (KAN-93). 예외를 화면까지 올리지 않고 경로선만 뺀다 —
+                // 부르는 쪽은 직선 거리로 거리·시간을 채운다. 이미 띄운 구간은 결과를 쓰지 않는다.
+                log.warn("티맵 대기열이 가득 차 경로선을 생략합니다 (구간 {}/{})", i + 1, waypoints.size() - 1);
+                pending.forEach(future -> future.cancel(true));
+                return Optional.empty();
+            }
         }
 
         List<Optional<Leg>> legs = awaitAll(pending);

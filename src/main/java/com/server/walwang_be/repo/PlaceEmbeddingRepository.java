@@ -71,6 +71,36 @@ public class PlaceEmbeddingRepository {
                 .getResultList();
     }
 
+    /**
+     * 가게 벡터를 넣거나 바꾼다. AI 서버가 DB를 읽지 않게 되면서 저장은 백엔드가 한다.
+     *
+     * @param embedding 1536차원. 길이 확인은 AI 클라이언트에서 끝냈다
+     */
+    @Transactional
+    public void upsert(UUID placeId, boolean demo, float[] embedding) {
+        entityManager.createNativeQuery("""
+                        INSERT INTO place_embedding (place_id, is_demo, embedding, updated_at)
+                        VALUES (:id, :demo, CAST(:embedding AS vector), now())
+                        ON CONFLICT (place_id, is_demo)
+                        DO UPDATE SET embedding = EXCLUDED.embedding, updated_at = now()
+                        """)
+                .setParameter("id", placeId)
+                .setParameter("demo", demo)
+                .setParameter("embedding", toVectorLiteral(embedding))
+                .executeUpdate();
+    }
+
+    /** 공개 리뷰가 남지 않은 가게의 벡터를 지운다. 없으면 아무 일도 없다. */
+    @Transactional
+    public void delete(UUID placeId, boolean demo) {
+        entityManager.createNativeQuery("""
+                        DELETE FROM place_embedding WHERE place_id = :id AND is_demo = :demo
+                        """)
+                .setParameter("id", placeId)
+                .setParameter("demo", demo)
+                .executeUpdate();
+    }
+
     /** pgvector는 '[0.1,0.2,...]' 형태의 문자열을 vector로 캐스팅해 받는다. */
     private String toVectorLiteral(float[] values) {
         StringBuilder builder = new StringBuilder(values.length * 8 + 2).append('[');

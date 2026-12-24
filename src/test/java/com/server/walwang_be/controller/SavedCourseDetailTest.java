@@ -118,16 +118,17 @@ class SavedCourseDetailTest {
     }
 
     /**
-     * 출발 좌표 없이 저장해도 서버가 첫 가게 좌표로 채워, 조회하면 그 자리에 출발점이 선다.
-     * null 필드도 키는 그대로 실린다.
+     * 출발 좌표는 저장하지 않는다(KAN-49, 처리방침 "지도 화면 좌표 저장 안 함").
+     * 출발 가게 없이 저장한 코스는 조회할 때 첫 가게 자리에 출발점이 선다. null 필드도 키는 그대로 실린다.
      */
     @Test
     void 첫_가게_좌표에_출발점이_나온다() throws Exception {
         UUID courseId = saveCourseViaApi();
 
         SavedCourse saved = savedCourseRepository.findWithStoresByCourseId(courseId).orElseThrow();
-        assertThat(saved.getStartLat()).isEqualTo(stores.get(0).getLat());
-        assertThat(saved.getStartLng()).isEqualTo(stores.get(0).getLng());
+        assertThat(saved.getStartLat()).isNull();
+        assertThat(saved.getStartLng()).isNull();
+        assertThat(saved.getStartStore()).isNull();
 
         JsonNode start = getJson("/courses/" + courseId + "?demo=true").path("stores").get(0);
 

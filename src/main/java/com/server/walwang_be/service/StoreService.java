@@ -16,12 +16,14 @@ import com.server.walwang_be.repo.ReviewRepository;
 import com.server.walwang_be.repo.SavedStoreRepository;
 import com.server.walwang_be.repo.StoreRepository;
 import com.server.walwang_be.repo.StoreSizeStatusRepository;
+import com.server.walwang_be.repo.StorePetInfoRepository;
 import com.server.walwang_be.repo.StoreTagCountRepository;
 import com.server.walwang_be.repo.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -55,12 +57,7 @@ public class StoreService {
     private final ReviewRepository reviewRepository;
     private final SavedStoreRepository savedStoreRepository;
     private final UserRepository userRepository;
-
-    /** 지도 핀 조회. size가 null이면 두 크기를 모두 내려준다. */
-    public List<StoreCardResponse> findNearby(double lat, double lng, int radius,
-                                              DogSize size, boolean demo) {
-        return toCards(storeRepository.findWithinRadius(lat, lng, radius), size, demo);
-    }
+    private final StorePetInfoRepository storePetInfoRepository;
 
     /**
      * 가게명 부분 일치 검색.
@@ -89,6 +86,24 @@ public class StoreService {
         return toCards(stores, null, demo);
     }
 
+    /**
+     * 가게명 검색, 가까운 순(KAN-51). 이름 검색과 같은 상한(50)과 같은 이름 축(demo)을 쓴다.
+     *
+     * 검색어의 % _ \ 는 글자 그대로 찾도록 이스케이프한다 —
+     * 이름순 검색(파생 쿼리 Containing)도 Spring Data 가 같은 이스케이프를 해 준다.
+     */
+    public List<StoreCardResponse> searchNearest(String keyword, double lat, double lng, boolean demo) {
+        String pattern = escapeLike(keyword);
+        List<Store> stores = demo
+                ? storeRepository.searchDisplayNameNearest(pattern, lat, lng, SEARCH_LIMIT)
+                : storeRepository.searchNameNearest(pattern, lat, lng, SEARCH_LIMIT);
+        return toCards(stores, null, demo);
+    }
+
+    static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     /** 검색 정렬 순서. 이름이 같을 때를 storeId 로 갈라 순서를 하나로 정한다. */
     static Sort searchOrder(String nameProperty) {
         return Sort.by(nameProperty).and(Sort.by("storeId"));
@@ -103,6 +118,9 @@ public class StoreService {
      * 썸네일만 demo 축을 가리지 않는다 — 리뷰 목록과 같은 쿼리를 써서 시연 리뷰 사진도 섞인다.
      * 태그·크기별 상태·가명은 여전히 demo가 정한 쪽이다.
      */
+    // 트랜잭션 밖에서 돈다 (KAN-75). 공사 API(지역마다 최대 3초 × 쪽수)를 기다리는 동안 DB 커넥션을 쥐지 않는다.
+    // DB 읽기는 레포지토리·다른 서비스 호출마다 짧게 끝난다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StoreDetailResponse findDetail(UUID storeId, boolean demo, UUID viewerId) {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));
@@ -129,10 +147,33 @@ public class StoreService {
                 .findVisibleByStore(storeId, BlindStatus.NORMAL, viewerId,
                         PageRequest.of(0, THUMBNAIL_LIMIT))
                 .map(Review::getThumbnailUrl)
-                .getContent();
+                .getContent().stream()
+                // 썸네일이 없는 리뷰(사진 처리 전·실패)는 빈칸 대신 빼서 앱이 null 을 걸러 낼 필요가 없게 한다.
+                .filter(Objects::nonNull)
+                .toList();
 
+        PetInfo pet = petInfo(store);
         return StoreDetailResponse.of(store, tags, sizeStatus, lastVerifiedAt, thumbnailUrls, demo,
-                petVerified(store));
+                pet.verified(), pet.source());
+    }
+
+    private record PetInfo(boolean verified, String source) {
+    }
+
+    /**
+     * 반려동물 동반 배지와 그 출처 (KAN-89).
+     *
+     * 미리 적재한 데이터(store_pet_info)를 먼저 본다 — 키 하나로 끝나는 조회라
+     * 여기서 확인되면 공사 API(최대 수 초)를 부르지 않는다. 없을 때만 공사 목록을 확인한다.
+     * 두 곳에 다 있는 가게는 적재 데이터의 출처가 나간다.
+     */
+    private PetInfo petInfo(Store store) {
+        return storePetInfoRepository.findSourceByStoreId(store.getStoreId())
+                .map(source -> new PetInfo(true, source))
+                .orElseGet(() -> {
+                    boolean kto = petVerified(store);
+                    return new PetInfo(kto, kto ? StoreDetailResponse.SOURCE_KTO : null);
+                });
     }
 
     /**
@@ -232,12 +273,11 @@ public class StoreService {
                 .toList();
     }
 
-    /** size가 주어지면 그 크기만, null이면 전체를 크기 순서대로 내보낸다. */
+    /**
+     * size가 주어지면 그 크기만, null이면 전체를 크기 순서대로 내보낸다.
+     * 행이 없는 크기(새로 적재한 가게)는 UNKNOWN 으로 채운다 (KAN-83).
+     */
     private List<SizeStatusResponse> toSizeStatus(List<StoreSizeStatus> statuses, DogSize size) {
-        return statuses.stream()
-                .filter(status -> size == null || status.getSize() == size)
-                .sorted(Comparator.comparing(StoreSizeStatus::getSize))
-                .map(SizeStatusResponse::from)
-                .toList();
+        return SizeStatusResponse.fill(statuses, size);
     }
 }

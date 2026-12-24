@@ -8,6 +8,7 @@ import com.server.walwang_be.repo.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
@@ -49,7 +50,9 @@ public class AlternativeStoreService {
      * 조건에 맞는 곳이 없으면 빈 목록이다 — 억지로 채우면 또 거절당할 곳을 보내게 된다.
      * 업종도 근거도 풀지 않는다. 빈 배열은 실패가 아니라 "주변에 대안이 없다"는 답이다.
      */
-    @Transactional(readOnly = true)
+    // 트랜잭션 밖에서 돈다 (KAN-75). 공사 API(지역마다 최대 3초 × 쪽수)를 기다리는 동안 DB 커넥션을 쥐지 않는다.
+    // DB 읽기는 레포지토리·다른 서비스 호출마다 짧게 끝난다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<CourseStoreResponse> findAlternatives(UUID storeId, DogSize size, boolean demo) {
         Store base = storeRepository.findById(storeId)
                 .orElseThrow(() -> new NoSuchElementException("존재하지 않는 가게입니다."));

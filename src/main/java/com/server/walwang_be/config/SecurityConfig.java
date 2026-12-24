@@ -61,8 +61,12 @@ public class SecurityConfig {
                         // 본문 파싱 실패 등으로 ERROR 디스패치될 때 401로 둔갑하지 않도록 열어둔다.
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/signUp", "/user/login", "/user/reissue",
-                                "/user/email-verification/send", "/user/email-verification/confirm").permitAll()
+                                "/user/email-verification/send", "/user/email-verification/confirm",
+                                "/user/oauth/kakao", "/user/oauth/kakao/signUp",
+                                "/user/password-reset/send", "/user/password-reset/confirm").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/check-nickname").permitAll()
+                        // 카카오 서버가 부른다. JWT 대신 어드민 키 헤더로 확인한다(KakaoLinkService).
+                        .requestMatchers("/user/oauth/kakao/unlink-callback").permitAll()
                         // /user/logout 포함 나머지는 인증 필요
                         .anyRequest().authenticated())
                 .exceptionHandling(handling ->

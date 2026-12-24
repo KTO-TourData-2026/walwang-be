@@ -66,6 +66,7 @@ class CourseServiceRankingTest {
     @Mock private TourVerifier tourVerifier;
     @Mock private StoreCandidates storeCandidates;
     @Mock private EmbeddingService embeddingService;
+    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @InjectMocks private CourseService courseService;
 
@@ -227,7 +228,7 @@ class CourseServiceRankingTest {
     private CourseRecommendRequest request(List<String> tags, CourseDuration duration) {
         return new CourseRecommendRequest(
                 DogSize.SMALL_MEDIUM, List.of(CoursePurpose.CAFE), duration,
-                CENTER_LAT, CENTER_LNG, tags);
+                CENTER_LAT, CENTER_LNG, tags, null);
     }
 
     /** 지도 중심에서 남북으로 떨어진 가게. 단위는 100m 남짓이고, 음수면 반대쪽이다. */

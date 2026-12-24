@@ -4,9 +4,11 @@ import com.server.walwang_be.entity.Passport;
 import com.server.walwang_be.entity.StampStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,9 +29,20 @@ public interface PassportRepository extends JpaRepository<Passport, UUID> {
      */
     long countByUser_UserId(UUID userId);
 
+    /**
+     * 여러 회원의 도장 수를 한 번에 (친구 목록). [userId, count] 행이고, 도장이 없는 회원은 빠진다.
+     * 셈 기준은 countByUser_UserId 와 같다 — 마이 화면의 숫자와 친구 목록의 숫자가 어긋나면 안 된다.
+     */
+    @Query("select p.user.userId, count(p) from Passport p where p.user.userId in :userIds group by p.user.userId")
+    List<Object[]> countByUserIds(@Param("userIds") java.util.Collection<UUID> userIds);
+
     /** 상세 화면에 리뷰 사진과 가게명이 함께 들어가므로 같이 끌어온다. */
     @EntityGraph(attributePaths = {"review", "store"})
     Optional<Passport> findWithReviewByPassportId(UUID passportId);
+
+    /** 다른 회원의 여권 (KAN-42). 최신순, 전체 개수는 세지 않는다. */
+    @Query("select p from Passport p where p.user.userId = :userId order by p.createdAt desc, p.passportId")
+    Slice<Passport> findSliceByUser(@Param("userId") UUID userId, Pageable pageable);
 
     /**
      * 도장 생성이 끝나지 않은 채 남은 여권.

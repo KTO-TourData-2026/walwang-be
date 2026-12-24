@@ -3,13 +3,17 @@ package com.server.walwang_be.controller;
 import com.server.walwang_be.dto.AdminAccessLogRow;
 import com.server.walwang_be.dto.AdminPagination;
 import com.server.walwang_be.dto.AdminReportListItem;
+import com.server.walwang_be.dto.AdminReportedCommentListItem;
 import com.server.walwang_be.dto.AdminUserListItem;
 import com.server.walwang_be.entity.AccessAction;
 import com.server.walwang_be.security.AccessLogEnforcementInterceptor;
 import com.server.walwang_be.security.AdminAuthenticationProvider;
+import com.server.walwang_be.security.AdminRole;
 import com.server.walwang_be.security.AdminOperator;
 import com.server.walwang_be.security.ClientIpResolver;
 import com.server.walwang_be.service.AccessLogService;
+import com.server.walwang_be.service.AdminCommentModerationService;
+import com.server.walwang_be.service.AdminHeldReviewService;
 import com.server.walwang_be.service.AdminModerationService;
 import com.server.walwang_be.service.AdminRecomputeService;
 import com.server.walwang_be.service.AdminTerminationService;
@@ -63,6 +67,8 @@ public class AdminController {
     private final AdminUserService adminUserService;
     private final AdminTerminationService adminTerminationService;
     private final AdminModerationService adminModerationService;
+    private final AdminCommentModerationService adminCommentModerationService;
+    private final AdminHeldReviewService adminHeldReviewService;
     private final AdminRecomputeService adminRecomputeService;
     private final AccessLogService accessLogService;
     private final ClientIpResolver clientIpResolver;
@@ -73,21 +79,26 @@ public class AdminController {
         CsrfToken csrf = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
         model.addAttribute("csrfParameter", csrf == null ? "_csrf" : csrf.getParameterName());
         model.addAttribute("csrfToken", csrf == null ? "" : csrf.getToken());
-        boolean signedIn = authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(authority -> AdminAuthenticationProvider.ROLE.equals(authority.getAuthority()));
+        boolean signedIn = hasAuthority(authentication, AdminRole.ROLE_MODERATOR);
         model.addAttribute("operator", signedIn ? authentication.getName() : "");
+        // 메뉴에서 ADMIN 전용 화면(회원·재집계·접속기록)을 MODERATOR 에게 숨긴다. 막는 것은 보안 설정이 한다.
+        model.addAttribute("isAdmin", hasAuthority(authentication, AdminRole.ROLE_ADMIN));
     }
 
     @GetMapping("/login")
     public String login(@RequestParam(required = false) String error,
                         @RequestParam(required = false) String logout,
                         @RequestParam(required = false) String expired,
+                        @RequestParam(required = false) String csrf,
+                        @RequestParam(required = false) String denied,
                         HttpServletRequest request,
                         Model model) {
         model.addAttribute("title", "로그인");
         model.addAttribute("error", error != null);
         model.addAttribute("loggedOut", logout != null);
         model.addAttribute("expired", expired != null);
+        model.addAttribute("csrfRejected", csrf != null);
+        model.addAttribute("denied", denied != null);
         // nginx 헤더 설정이 맞는지 눈으로 확인하는 용도. 허용목록 안에서만 보이는 화면이다.
         model.addAttribute("clientIp", clientIpResolver.resolve(request));
         return "admin/login";
@@ -244,6 +255,147 @@ public class AdminController {
         return "redirect:/admin/reports";
     }
 
+    // ── 의심 리뷰 (KAN-80) ─────────────────────────────────────
+
+    /** 보류된 리뷰 목록. 본문·사진은 상세에서만 보여준다. 오래된 것부터. */
+    @GetMapping("/held-reviews")
+    public String heldReviews(@RequestParam(defaultValue = "0") int page,
+                              HttpServletRequest request,
+                              Authentication authentication,
+                              Model model) {
+        int pageIndex = clampPage(page);
+        audit(request, authentication, AccessAction.VIEW_HELD_REVIEWS, null,
+                "의심 리뷰 목록 page=" + (pageIndex + 1));
+
+        Page<AdminHeldReviewService.ListItem> held = adminHeldReviewService.list(pageIndex);
+        model.addAttribute("title", "의심 리뷰");
+        model.addAttribute("reviews", held.getContent());
+        model.addAttribute("pagination", AdminPagination.of(held, target -> UriComponentsBuilder
+                .fromPath("/admin/held-reviews")
+                .queryParam("page", target)
+                .encode()
+                .toUriString()));
+        return "admin/held-reviews";
+    }
+
+    /** 보류된 리뷰 상세. 본문·사진이 나오므로 신고 리뷰 상세와 같이 기록한다. */
+    @GetMapping("/held-reviews/{reviewId}")
+    public String heldReview(@PathVariable UUID reviewId,
+                             HttpServletRequest request,
+                             Authentication authentication,
+                             Model model) {
+        audit(request, authentication, AccessAction.VIEW_HELD_REVIEW, null,
+                "의심 리뷰 상세(본문·사진 포함) 리뷰 " + reviewId);
+
+        model.addAttribute("title", "의심 리뷰");
+        model.addAttribute("review", adminHeldReviewService.get(reviewId));
+        return "admin/held-review";
+    }
+
+    @PostMapping("/held-reviews/{reviewId}/approve")
+    public String approveHeldReview(@PathVariable UUID reviewId,
+                                    @RequestParam String reason,
+                                    HttpServletRequest request,
+                                    Authentication authentication,
+                                    RedirectAttributes redirect) {
+        return applyHeld(reviewId, reason, request, authentication, redirect, true);
+    }
+
+    @PostMapping("/held-reviews/{reviewId}/blind")
+    public String blindHeldReview(@PathVariable UUID reviewId,
+                                  @RequestParam String reason,
+                                  HttpServletRequest request,
+                                  Authentication authentication,
+                                  RedirectAttributes redirect) {
+        return applyHeld(reviewId, reason, request, authentication, redirect, false);
+    }
+
+    private String applyHeld(UUID reviewId, String reason, HttpServletRequest request,
+                             Authentication authentication, RedirectAttributes redirect, boolean approve) {
+        String operator = AdminOperator.require(authentication);
+        String ip = clientIpResolver.resolve(request);
+
+        AdminModerationService.Applied applied = approve
+                ? adminHeldReviewService.approve(reviewId, reason, operator, ip)
+                : adminHeldReviewService.blind(reviewId, reason, operator, ip);
+        AccessLogEnforcementInterceptor.markRecorded(request);
+
+        redirect.addFlashAttribute("moderated", (approve ? "승인" : "블라인드") + " 처리했습니다.");
+        redirect.addFlashAttribute("moderatedStore", applied.storeName());
+        redirect.addFlashAttribute("moderatedCounted", applied.countedReviews());
+        return "redirect:/admin/held-reviews";
+    }
+
+    // ── 도장 댓글 신고 (KAN-47) ────────────────────────────────
+
+    @GetMapping("/comment-reports")
+    public String commentReports(@RequestParam(defaultValue = "0") int page,
+                                 HttpServletRequest request,
+                                 Authentication authentication,
+                                 Model model) {
+        int pageIndex = clampPage(page);
+        audit(request, authentication, AccessAction.VIEW_REPORTS, null,
+                "댓글 신고 목록 page=" + (pageIndex + 1));
+
+        Page<AdminReportedCommentListItem> reports = adminCommentModerationService.listReports(pageIndex);
+        model.addAttribute("title", "댓글 신고");
+        model.addAttribute("reports", reports.getContent());
+        model.addAttribute("temporaryMeasureDays", AdminModerationService.TEMPORARY_MEASURE.toDays());
+        model.addAttribute("pagination", AdminPagination.of(reports, target -> UriComponentsBuilder
+                .fromPath("/admin/comment-reports")
+                .queryParam("page", target)
+                .encode()
+                .toUriString()));
+        return "admin/comment-reports";
+    }
+
+    /** 신고된 댓글 상세. 댓글 본문이 나오므로 리뷰 상세와 같이 먼저 기록한다. */
+    @GetMapping("/comment-reports/{commentId}")
+    public String reportedComment(@PathVariable UUID commentId,
+                                  HttpServletRequest request,
+                                  Authentication authentication,
+                                  Model model) {
+        audit(request, authentication, AccessAction.VIEW_REPORTED_COMMENT, null,
+                "신고 댓글 상세(본문 포함) 댓글 " + commentId);
+
+        model.addAttribute("title", "신고 댓글");
+        model.addAttribute("comment", adminCommentModerationService.getReportedComment(commentId));
+        return "admin/reported-comment";
+    }
+
+    @PostMapping("/comment-reports/{commentId}/blind")
+    public String blindComment(@PathVariable UUID commentId,
+                               @RequestParam String reason,
+                               HttpServletRequest request,
+                               Authentication authentication,
+                               RedirectAttributes redirect) {
+        return applyCommentModeration(commentId, reason, request, authentication, redirect, true);
+    }
+
+    @PostMapping("/comment-reports/{commentId}/unblind")
+    public String unblindComment(@PathVariable UUID commentId,
+                                 @RequestParam String reason,
+                                 HttpServletRequest request,
+                                 Authentication authentication,
+                                 RedirectAttributes redirect) {
+        return applyCommentModeration(commentId, reason, request, authentication, redirect, false);
+    }
+
+    private String applyCommentModeration(UUID commentId, String reason, HttpServletRequest request,
+                                          Authentication authentication, RedirectAttributes redirect,
+                                          boolean blind) {
+        String operator = AdminOperator.require(authentication);
+        String ip = clientIpResolver.resolve(request);
+        if (blind) {
+            adminCommentModerationService.blind(commentId, reason, operator, ip);
+        } else {
+            adminCommentModerationService.unblind(commentId, reason, operator, ip);
+        }
+        AccessLogEnforcementInterceptor.markRecorded(request);
+        redirect.addFlashAttribute("moderated", (blind ? "블라인드" : "블라인드 해제") + " 처리했습니다.");
+        return "redirect:/admin/comment-reports";
+    }
+
     // ── 점수 재집계 ───────────────────────────────────────────
 
     /**
@@ -384,6 +536,11 @@ public class AdminController {
         String operator = AdminOperator.require(authentication);
         accessLogService.record(operator, clientIpResolver.resolve(request), action, targetUserId, detail);
         AccessLogEnforcementInterceptor.markRecorded(request);
+    }
+
+    private static boolean hasAuthority(Authentication authentication, String authority) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> authority.equals(granted.getAuthority()));
     }
 
     private static String normalizeQuery(String q) {

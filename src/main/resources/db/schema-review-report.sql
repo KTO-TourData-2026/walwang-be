@@ -18,7 +18,7 @@ ALTER TABLE reviews
 ALTER TABLE reviews DROP CONSTRAINT IF EXISTS ck_reviews_blind_status;
 ALTER TABLE reviews
     ADD CONSTRAINT ck_reviews_blind_status
-        CHECK (blind_status IN ('NORMAL', 'BLINDED', 'DELETED'));
+        CHECK (blind_status IN ('NORMAL', 'BLINDED', 'DELETED', 'HELD'));  -- HELD: 의심 리뷰 보류(KAN-79, schema-review-hold.sql)
 
 -- 조회는 거의 항상 "가려지지 않은 것"만 찾는다. 부분 인덱스로 정상 리뷰만 담는다.
 CREATE INDEX IF NOT EXISTS idx_reviews_store_visible
